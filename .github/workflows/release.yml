@@ -1,0 +1,113 @@
+name: Build & Publish Debian Packages
+
+# 일반 커밋/푸시에서는 실행되지 않고, 릴리즈 태그(v*) 또는 수동 실행 시에만 동작
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.1.0)'
+        required: true
+        default: 'v1.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Determine release tag and package version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release if missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "mt32-pipewire ${TAG}" \
+              --generate-notes
+          fi
+
+  build-and-upload:
+    needs: create-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            flags: ""
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            flags: --all
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go 1.24 for midi-dashboard
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Build static midi-dashboard binary
+        env:
+          ARCH_NAME: ${{ matrix.arch }}
+          PKG_VER: ${{ needs.create-release.outputs.version }}
+        run: |
+          mkdir -p dist
+          cd midi-dashboard
+          CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH_NAME}" \
+            go build -trimpath -ldflags="-s -w -X midi-dashboard/internal/config.AppVersion=${PKG_VER}" -o ../dist/midi-dashboard ./cmd/midi-dashboard
+
+      - name: Build .deb packages in Debian Bookworm container
+        env:
+          PKG_VER: ${{ needs.create-release.outputs.version }}
+          BUILD_FLAGS: ${{ matrix.flags }}
+          ARCH_NAME: ${{ matrix.arch }}
+        run: |
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            -w /work \
+            -e PKG_VER \
+            -e BUILD_FLAGS \
+            -e ARCH_NAME \
+            debian:bookworm \
+            bash -euo pipefail -c '
+              mkdir -p /work/dist
+              cd /work/dist
+              /work/build-mt32-pipewire.sh --version "$PKG_VER" $BUILD_FLAGS --web-bin /work/dist/midi-dashboard --fetch
+              sha256sum mt32-pipewire-*_"${PKG_VER}_${ARCH_NAME}.deb" > "SHA256SUMS-${ARCH_NAME}.txt"
+            '
+
+      # Actions 아티팩트 스토리지(0.5GB 제한)를 쓰지 않고 Releases로 직접 업로드
+      - name: Upload packages directly to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.create-release.outputs.tag }}
+          ARCH_NAME: ${{ matrix.arch }}
+        run: |
+          gh release upload "$TAG" \
+            dist/mt32-pipewire-*_"${ARCH_NAME}.deb" \
+            "dist/SHA256SUMS-${ARCH_NAME}.txt" \
+            --clobber

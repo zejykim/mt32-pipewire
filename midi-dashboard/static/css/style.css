@@ -1,0 +1,215 @@
+/* Midi Dashboard Custom Styles (consistent with music-dashboard) */
+
+:root {
+  --bg-primary: #0f172a;
+  --bg-secondary: #1e293b;
+  --bg-card: #1e293b;
+  --accent-purple: #8b5cf6;
+  --accent-emerald: #10b981;
+  --accent-blue: #38bdf8;
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--bg-primary);
+  color: var(--text-main);
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.glass-card {
+  background: rgba(30, 41, 59, 0.7);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.glass-card-hover {
+  transition: all 0.2s ease-in-out;
+}
+.glass-card-hover:hover {
+  border-color: rgba(139, 92, 246, 0.3);
+  transform: translateY(-2px);
+}
+
+.volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 9999px;
+  background: #334155;
+  outline: none;
+  transition: opacity 0.2s;
+}
+
+.volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #a855f7 0%, #6366f1 100%);
+  cursor: pointer;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.6);
+  border: 2px solid #ffffff;
+  transition: transform 0.1s ease;
+}
+
+.volume-slider::-webkit-slider-thumb:active {
+  transform: scale(1.2);
+}
+
+.volume-slider::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #a855f7;
+  cursor: pointer;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.6);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.terminal-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.terminal-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.terminal-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 9999px;
+}
+.terminal-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+/* ============================================================================
+   Light Theme Overrides (html.light-mode)
+   ============================================================================ */
+html.light-mode body {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+html.light-mode .glass-card {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(148, 163, 184, 0.35);
+  box-shadow: 0 4px 16px -4px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+html.light-mode .glass-card-hover:hover {
+  border-color: rgba(139, 92, 246, 0.45);
+}
+
+html.light-mode [class*="bg-slate-950"]:not(.fixed) {
+  background-color: #f8fafc !important;
+}
+
+html.light-mode [class*="bg-slate-900"] {
+  background-color: #ffffff !important;
+}
+
+html.light-mode [class*="bg-slate-800"] {
+  background-color: #f1f5f9 !important;
+}
+
+html.light-mode [class*="hover:bg-slate-800"]:hover,
+html.light-mode [class*="hover:bg-slate-700"]:hover {
+  background-color: #e2e8f0 !important;
+}
+
+html.light-mode [class*="bg-slate-700"] {
+  background-color: #cbd5e1 !important;
+}
+
+html.light-mode .bg-purple-950\/30 {
+  background-color: rgba(139, 92, 246, 0.09) !important;
+}
+
+html.light-mode [class*="border-slate-800"],
+html.light-mode [class*="border-slate-700"],
+html.light-mode [class*="border-slate-600"] {
+  border-color: #cbd5e1 !important;
+}
+
+html.light-mode .text-white,
+html.light-mode .text-slate-100 {
+  color: #0f172a !important;
+}
+
+html.light-mode .text-slate-200 {
+  color: #1e293b !important;
+}
+
+html.light-mode .text-slate-300 {
+  color: #334155 !important;
+}
+
+html.light-mode .text-slate-400 {
+  color: #475569 !important;
+}
+
+html.light-mode .text-slate-500,
+html.light-mode .text-slate-600 {
+  color: #64748b !important;
+}
+
+html.light-mode .text-purple-200,
+html.light-mode .text-purple-300,
+html.light-mode .text-purple-400 {
+  color: #7e22ce !important;
+}
+
+html.light-mode .text-cyan-300,
+html.light-mode .text-cyan-400 {
+  color: #0e7490 !important;
+}
+
+html.light-mode .text-emerald-300,
+html.light-mode .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html.light-mode .text-amber-200,
+html.light-mode .text-amber-300,
+html.light-mode .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html.light-mode .text-red-300,
+html.light-mode .text-red-400 {
+  color: #b91c1c !important;
+}
+
+html.light-mode .bg-purple-600,
+html.light-mode .bg-emerald-600,
+html.light-mode .bg-gradient-to-tr,
+html.light-mode [class*="bg-purple-600"] *,
+html.light-mode [class*="bg-emerald-600"] *,
+html.light-mode .bg-gradient-to-tr * {
+  color: #ffffff !important;
+}
+
+html.light-mode .bg-purple-600 { background-color: #7c3aed !important; }
+html.light-mode .bg-emerald-600 { background-color: #059669 !important; }
+html.light-mode .bg-emerald-500\/80 { background-color: #10b981 !important; }
+
+html.light-mode [role="switch"] > span.bg-white {
+  background-color: #ffffff !important;
+}
+
+html.light-mode .volume-slider {
+  background: #cbd5e1;
+}

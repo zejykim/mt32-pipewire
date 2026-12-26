@@ -1,0 +1,17 @@
+[Unit]
+Description=Midi Dashboard Web Interface (mt32-pipewire)
+After=network.target pipewire.service wireplumber.service
+Wants=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/mt32-pipewire
+EnvironmentFile=-/etc/mt32-pipewire/web.env
+EnvironmentFile=-%h/.config/mt32-pipewire/web.env
+ExecStart=/srv/mt32-pipewire/bin/midi-dashboard
+ExecStopPost=-/bin/rm -f %t/mt32-pipewire/web.json
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

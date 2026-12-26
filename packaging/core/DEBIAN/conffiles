@@ -1,0 +1,2 @@
+/etc/mt32-pipewire/fluidsynth.env
+/etc/security/limits.d/99-mt32-pipewire-realtime.conf

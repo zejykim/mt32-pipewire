@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -e
+
+if command -v raspi-config >/dev/null 2>&1; then
+  raspi-config nonint do_i2c 0 || true
+fi
+
+CONFIG_TXT="/boot/firmware/config.txt"
+[ ! -f "$CONFIG_TXT" ] && CONFIG_TXT="/boot/config.txt"
+CMDLINE_TXT="/boot/firmware/cmdline.txt"
+[ ! -f "$CMDLINE_TXT" ] && CMDLINE_TXT="/boot/cmdline.txt"
+
+if [ -f "$CMDLINE_TXT" ] && grep -q "console=serial0" "$CMDLINE_TXT"; then
+  sed -i -E 's/(^|[[:space:]])console=serial0,[0-9]+([[:space:]]|$)/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//' "$CMDLINE_TXT"
+fi
+
+if [ -f "$CONFIG_TXT" ] && ! grep -q "dtoverlay=midi-uart0" "$CONFIG_TXT"; then
+  if grep -q "Raspberry Pi 5" /proc/device-tree/model 2>/dev/null; then
+    printf '\n# mt32-pipewire HAT UART (Pi 5)\ndtparam=uart0=on\ndtoverlay=midi-uart0\n' >> "$CONFIG_TXT"
+  else
+    printf '\n# mt32-pipewire HAT UART\nenable_uart=1\ndtoverlay=miniuart-bt\ndtoverlay=midi-uart0\n' >> "$CONFIG_TXT"
+  fi
+fi
+
+TARGET_USER="${SUDO_USER:-$(awk -F: '$3==1000{print $1; exit}' /etc/passwd)}"
+if [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != "root" ] && id "$TARGET_USER" >/dev/null 2>&1; then
+  usermod -aG i2c,gpio,dialout "$TARGET_USER" || true
+fi
+
+# 구버전 시스템 스코프 uart-midi.service 정리 (user 스코프로 이관됨)
+if [ -f /etc/systemd/system/uart-midi.service ]; then
+  systemctl disable --now uart-midi.service 2>/dev/null || true
+  rm -f /etc/systemd/system/uart-midi.service
+fi
+
+systemctl daemon-reload || true
+systemctl --global enable uart-midi.service midi-panel.service || true
+
+echo ""
+echo "[mt32-pipewire-hat] 설치 완료! UART/I2C 적용을 위해 'sudo reboot' 하세요."
+echo " - HAT 핀/OLED 설정 : /etc/mt32-pipewire/hat.conf"
+echo " - 개별 서비스 제어 : midi-ctl service panel <on|off> | midi-ctl service uart <on|off>"

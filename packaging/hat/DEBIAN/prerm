@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -e
+
+case "${1:-}" in
+  remove|purge)
+    systemctl disable --now uart-midi.service 2>/dev/null || true
+    systemctl --global disable uart-midi.service midi-panel.service 2>/dev/null || true
+    ;;
+esac

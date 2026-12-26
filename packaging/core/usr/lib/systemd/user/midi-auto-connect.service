@@ -1,0 +1,13 @@
+[Unit]
+Description=MIDI Auto Connect Daemon (ALSA Sequencer)
+After=pipewire.service
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/mt32-pipewire
+ExecStart=/srv/mt32-pipewire/bin/midi-auto-connect.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

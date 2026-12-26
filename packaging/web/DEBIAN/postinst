@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -e
+
+systemctl --global enable midi-dashboard.service || true
+
+IP_ADDR="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+[ -z "$IP_ADDR" ] && IP_ADDR="<SERVER_IP>"
+
+echo ""
+echo "[mt32-pipewire-web] 설치 완료!"
+echo " - 설치 경로      : /srv/mt32-pipewire"
+echo " - 접속 주소      : http://${IP_ADDR}:8080"
+echo " - 설정 파일      : /etc/mt32-pipewire/web.env"
+echo " - Nginx 연동     : sudo /srv/mt32-pipewire/setup-nginx.sh"

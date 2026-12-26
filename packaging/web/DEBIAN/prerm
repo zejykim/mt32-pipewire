@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -e
+
+case "${1:-}" in
+  remove|purge)
+    systemctl --global disable midi-dashboard.service 2>/dev/null || true
+    ;;
+esac

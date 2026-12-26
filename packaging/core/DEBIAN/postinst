@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -e
+
+ldconfig
+
+mkdir -p /var/lib/munt/roms /var/lib/fluidsynth/soundfonts /var/lib/mt32-pipewire/midi
+chgrp -R audio /var/lib/munt /var/lib/fluidsynth /var/lib/mt32-pipewire
+chmod 2775 /var/lib/munt /var/lib/munt/roms /var/lib/fluidsynth /var/lib/fluidsynth/soundfonts /var/lib/mt32-pipewire /var/lib/mt32-pipewire/midi
+
+cp -n /usr/share/sounds/sf2/FluidR3_GM.sf2 /var/lib/fluidsynth/soundfonts/ 2>/dev/null || true
+cp -n /usr/share/sounds/sf2/FluidR3_GS.sf2 /var/lib/fluidsynth/soundfonts/ 2>/dev/null || true
+
+if [ ! -e /var/lib/fluidsynth/current.sf2 ]; then
+  FIRST_SF2="$(find /var/lib/fluidsynth/soundfonts -maxdepth 1 -type f -iname "*.sf2" | sort | head -n1 || true)"
+  [ -n "$FIRST_SF2" ] && ln -sfn "$FIRST_SF2" /var/lib/fluidsynth/current.sf2
+fi
+chgrp -h audio /var/lib/fluidsynth/current.sf2 2>/dev/null || true
+
+TARGET_USER="${SUDO_USER:-$(awk -F: '$3==1000{print $1; exit}' /etc/passwd)}"
+if [ -n "$TARGET_USER" ] && [ "$TARGET_USER" != "root" ] && id "$TARGET_USER" >/dev/null 2>&1; then
+  usermod -aG audio "$TARGET_USER" || true
+  loginctl enable-linger "$TARGET_USER" || true
+fi
+
+if [ -x /srv/mt32-pipewire/bin/configure-pipewire-rates.sh ]; then
+  /srv/mt32-pipewire/bin/configure-pipewire-rates.sh "${TARGET_USER:-}" --force || true
+fi
+
+systemctl --global disable fluidsynth.service 2>/dev/null || true
+systemctl --global enable mt32-fluidsynth.service midi-auto-connect.service || true
+
+SUDOERS_FILE="/etc/sudoers.d/mt32-pipewire-update"
+SUDOERS_TMP="$(mktemp)"
+cat <<'EOF' > "$SUDOERS_TMP"
+# Managed by mt32-pipewire-core
+%audio ALL=(root) NOPASSWD: /srv/mt32-pipewire/bin/update-mt32-pipewire.sh --apply
+%audio ALL=(root) NOPASSWD: /srv/mt32-pipewire/bin/update-mt32-pipewire.sh --apply-bg
+EOF
+chmod 440 "$SUDOERS_TMP"
+if ! command -v visudo >/dev/null 2>&1 || visudo -cf "$SUDOERS_TMP" >/dev/null 2>&1; then
+  mv -f "$SUDOERS_TMP" "$SUDOERS_FILE"
+  chown root:root "$SUDOERS_FILE" 2>/dev/null || true
+  chmod 440 "$SUDOERS_FILE"
+else
+  rm -f "$SUDOERS_TMP"
+fi
+
+echo ""
+echo "[mt32-pipewire-core] 설치 완료!"
+echo " - 설치 경로      : /srv/mt32-pipewire"
+echo " - MT-32 ROM 경로 : /var/lib/munt/roms/"
+echo " - SoundFont 경로 : /var/lib/fluidsynth/soundfonts/"
+echo " - 제어 명령      : midi-ctl status | midi-ctl engine toggle | midi-ctl sf2 list"

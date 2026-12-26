@@ -1,0 +1,14 @@
+[Unit]
+Description=UART DIN-MIDI to ALSA Sequencer Bridge (bento_ttymidi)
+After=sound.target
+ConditionPathExists=/dev/ttyAMA0
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/mt32-pipewire
+ExecStart=/srv/mt32-pipewire/bin/bento_ttymidi
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target

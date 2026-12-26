@@ -1,0 +1,60 @@
+# ==============================================================================
+# mt32-pipewire .gitignore
+# 저작권이 있는 ROM/사운드폰트 및 빌드 산출물이 공개 저장소에 커밋되지 않도록 차단
+# ==============================================================================
+
+# Copyrighted ROMs & SoundFonts (NEVER commit)
+*.rom
+*.ROM
+*.sf2
+*.SF2
+*.sf3
+*.SF3
+*.dls
+*.DLS
+*.mid
+*.midi
+*.MID
+*.MIDI
+
+# Debian build artifacts & archives
+*.deb
+*.ddeb
+*.udeb
+*.changes
+*.buildinfo
+*.tar.gz
+*.tar.xz
+*.zip
+SHA256SUMS*.txt
+dist/
+build/
+stage*/
+midi-dashboard/midi-dashboard
+midi-dashboard-linux*
+*.out
+coverage.*
+
+# Local/personal overrides & secrets
+*.local
+*.local.conf
+.env
+.env.*
+!.env.example
+admin_auth.json
+state.env
+*.pem
+*.key
+
+# Python / OS / Editor junk
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

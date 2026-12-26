@@ -1,0 +1,1264 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SF2_DIR="${MT32_SF2_DIR:-/var/lib/fluidsynth/soundfonts}"
+SF2_LINK="${MT32_SF2_LINK:-/var/lib/fluidsynth/current.sf2}"
+ROM_DIR="${MT32_ROM_DIR:-/var/lib/munt/roms}"
+STATE_FILE="${MT32_STATE_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/mt32-pipewire/state.env}"
+SYSTEMD_USER_DIR="${MT32_SYSTEMD_USER_DIR:-/usr/lib/systemd/user}"
+UART_DEVICE="${MT32_UART_DEVICE:-/dev/ttyAMA0}"
+UPDATE_SCRIPT="${MT32_UPDATE_SCRIPT:-/srv/mt32-pipewire/bin/update-mt32-pipewire.sh}"
+
+json_escape() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/ }"
+  s="${s//$'\r'/ }"
+  s="${s//$'\t'/ }"
+  printf '%s' "$s"
+}
+
+json_array() {
+  local first=1 line
+  printf '['
+  while IFS= read -r line; do
+    [ -z "$line" ] && continue
+    if [ "$first" -eq 0 ]; then
+      printf ','
+    fi
+    printf '"%s"' "$(json_escape "$line")"
+    first=0
+  done
+  printf ']\n'
+}
+
+write_state_file() {
+  local eng="$1"
+  local rom_set="$2"
+  local last_panel="$3"
+  local last_uart="$4"
+  local dir tmp
+  dir="$(dirname "$STATE_FILE")"
+  mkdir -p "$dir"
+  tmp="${STATE_FILE}.tmp.$$"
+  printf 'LAST_ENGINE=%s\nROM_SET=%s\nLAST_PANEL=%s\nLAST_UART=%s\n' \
+    "$eng" "$rom_set" "$last_panel" "$last_uart" > "$tmp"
+  chmod 600 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$STATE_FILE"
+}
+
+save_last_engine() {
+  local eng="$1"
+  case "$eng" in
+    fluidsynth|mt32|both) ;;
+    *) return 0 ;;
+  esac
+  write_state_file "$eng" "$(load_rom_set)" "$(load_last_panel)" "$(load_last_uart)"
+}
+
+load_last_engine() {
+  local eng=""
+  if [ -f "$STATE_FILE" ]; then
+    eng="$(sed -n 's/^LAST_ENGINE=\([a-z0-9]*\)[[:space:]]*$/\1/p' "$STATE_FILE" | head -n1 || true)"
+  fi
+  case "$eng" in
+    fluidsynth|mt32|both) printf '%s\n' "$eng" ;;
+    *) printf 'fluidsynth\n' ;;
+  esac
+}
+
+save_rom_set() {
+  local rs="$1"
+  case "$rs" in
+    cm32l|mt32_old|mt32_new|auto) ;;
+    *) return 0 ;;
+  esac
+  write_state_file "$(load_last_engine)" "$rs" "$(load_last_panel)" "$(load_last_uart)"
+}
+
+load_rom_set() {
+  local rs=""
+  if [ -f "$STATE_FILE" ]; then
+    rs="$(sed -n 's/^ROM_SET=\([a-z0-9_]*\)[[:space:]]*$/\1/p' "$STATE_FILE" | head -n1 || true)"
+  fi
+  case "$rs" in
+    cm32l|mt32_old|mt32_new|auto) printf '%s\n' "$rs" ;;
+    *) printf 'auto\n' ;;
+  esac
+}
+
+save_hat_state() {
+  local lp="$1"
+  local lu="$2"
+  case "$lp" in true|false) ;; *) lp="false" ;; esac
+  case "$lu" in true|false) ;; *) lu="false" ;; esac
+  write_state_file "$(load_last_engine)" "$(load_rom_set)" "$lp" "$lu"
+}
+
+load_last_panel() {
+  local val=""
+  if [ -f "$STATE_FILE" ]; then
+    val="$(sed -n 's/^LAST_PANEL=\([a-z]*\)[[:space:]]*$/\1/p' "$STATE_FILE" | head -n1 || true)"
+  fi
+  case "$val" in
+    true|false) printf '%s\n' "$val" ;;
+    *) printf 'false\n' ;;
+  esac
+}
+
+load_last_uart() {
+  local val=""
+  if [ -f "$STATE_FILE" ]; then
+    val="$(sed -n 's/^LAST_UART=\([a-z]*\)[[:space:]]*$/\1/p' "$STATE_FILE" | head -n1 || true)"
+  fi
+  case "$val" in
+    true|false) printf '%s\n' "$val" ;;
+    *) printf 'false\n' ;;
+  esac
+}
+
+restore_hat_services_if_needed() {
+  if [ "$(load_last_panel)" = "true" ] && unit_installed midi-panel.service; then
+    unit_enable_now midi-panel.service
+  fi
+  if [ "$(load_last_uart)" = "true" ] && unit_installed uart-midi.service; then
+    unit_enable_now uart-midi.service
+  fi
+}
+
+midi_is_off() {
+  if [ "$(engine_get)" = "standby" ] && [ "$(midi_is_enabled)" != "true" ]; then
+    return 0
+  fi
+  return 1
+}
+
+unit_installed() {
+  local unit="$1"
+  if [ -f "$SYSTEMD_USER_DIR/$unit" ]; then
+    return 0
+  fi
+  if systemctl --user cat "$unit" >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
+unit_active() {
+  local unit="$1"
+  if systemctl --user is-active --quiet "$unit" 2>/dev/null; then
+    echo "true"
+  else
+    echo "false"
+  fi
+}
+
+unit_enabled() {
+  local unit="$1"
+  local state
+  state="$(systemctl --user is-enabled "$unit" 2>/dev/null || true)"
+  case "$state" in
+    enabled|enabled-runtime|static) echo "true" ;;
+    *) echo "false" ;;
+  esac
+}
+
+unit_enable_now() {
+  local unit="$1"
+  systemctl --user unmask "$unit" >/dev/null 2>&1 || true
+  systemctl --user enable --now "$unit"
+}
+
+unit_disable_now() {
+  local unit="$1"
+  systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+  systemctl --user mask "$unit" >/dev/null 2>&1 || true
+}
+
+midi_is_enabled() {
+  if [ "$(unit_enabled mt32-fluidsynth.service)" = "true" ] || [ "$(unit_enabled munt.service)" = "true" ]; then
+    echo "true"
+  else
+    echo "false"
+  fi
+}
+
+uart_device_present() {
+  if [ -e "$UART_DEVICE" ]; then
+    echo "true"
+  else
+    echo "false"
+  fi
+}
+
+file_sha1() {
+  local f="$1"
+  if command -v sha1sum >/dev/null 2>&1; then
+    sha1sum "$f" 2>/dev/null | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 1 "$f" 2>/dev/null | awk '{print $1}'
+  else
+    return 1
+  fi
+}
+
+is_known_rom_sha1() {
+  case "$1" in
+    a439fbb390da38cada95a7cbb1d6ca199cd66ef8|\
+    73683d585cd6948cc19547942ca0e14a0319456d|\
+    dc1c5b1b90a4646d00f7daf3679733c7badc7077|\
+    289cc298ad532b702461bfc738009d9ebe8025ea|\
+    b083518fffb7f66b03c23b7eb4f868e62dc5a987|\
+    a553481f4e2794c10cfe597fef154eef0d8257de|\
+    e17a3a6d265bf1fa150312061134293d2b58288c|\
+    5a5cb5a77d7d55ee69657c2f870416daed52dea7|\
+    7b8c2a5ddb42fd0732e2f22b3340dcf5360edf92|\
+    47b52adefedaec475c925e54340e37673c11707c|\
+    2869cf4c235d671668cfcb62415e2ce8323ad4ed|\
+    2c16432b6c73dd2a3947cba950a0f4c19d6180eb|\
+    f6b1eebc4b2d200ec6d3d21d51325d5b48c60252)
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
+
+is_rom_file() {
+  local f="$1"
+  local base
+  base="$(basename "$f")"
+  case "$base" in
+    .*|*.txt|*.TXT|*.md|*.MD) return 1 ;;
+    *.rom|*.ROM) return 0 ;;
+  esac
+  local sz sum
+  sz="$(wc -c < "$f" 2>/dev/null | tr -d '[:space:]')"
+  case "$sz" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  if [ "$sz" -lt 32768 ] || [ "$sz" -gt 4194304 ]; then
+    return 1
+  fi
+  sum="$(file_sha1 "$f" || true)"
+  [ -n "$sum" ] && is_known_rom_sha1 "$sum"
+}
+
+is_soundfont_file() {
+  local f="$1"
+  local base
+  base="$(basename "$f")"
+  case "$base" in
+    .*|*.txt|*.TXT|*.md|*.MD|*.cfg|*.CFG) return 1 ;;
+    *.sf2|*.SF2|*.sf3|*.SF3) return 0 ;;
+  esac
+  local hex
+  hex="$(head -c 12 "$f" 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \t\n\r' || true)"
+  # "RIFF" (52494646) + 4-byte size + "sfbk" (7366626b) or "DLS " (444c5320)
+  case "$hex" in
+    52494646????????7366626b|52494646????????444c5320) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+rom_list() {
+  if [ ! -d "$ROM_DIR" ]; then
+    return 0
+  fi
+  find "$ROM_DIR" -maxdepth 1 \( -type f -o -type l \) 2>/dev/null \
+    | while IFS= read -r f; do
+        [ -z "$f" ] && continue
+        if is_rom_file "$f"; then
+          basename "$f"
+        fi
+      done \
+    | sort
+}
+
+roms_ready() {
+  local found
+  found="$(rom_list | head -n1 || true)"
+  if [ -n "$found" ]; then
+    echo "true"
+  else
+    echo "false"
+  fi
+}
+
+cm32l_ctrl_info() {
+  case "$1" in
+    a439fbb390da38cada95a7cbb1d6ca199cd66ef8) echo "1|CM-32L v1.02|CM-32L 1.02" ;;
+    73683d585cd6948cc19547942ca0e14a0319456d) echo "2|CM-32L v1.00|CM-32L 1.00" ;;
+    dc1c5b1b90a4646d00f7daf3679733c7badc7077) echo "3|CM-32LN v1.00|CM-32LN" ;;
+    *) echo "99||" ;;
+  esac
+}
+
+mt32_old_ctrl_info() {
+  case "$1" in
+    b083518fffb7f66b03c23b7eb4f868e62dc5a987) echo "1|MT-32 Old v1.07|MT-32 1.07" ;;
+    a553481f4e2794c10cfe597fef154eef0d8257de) echo "2|MT-32 Old v1.06|MT-32 1.06" ;;
+    e17a3a6d265bf1fa150312061134293d2b58288c) echo "3|MT-32 Old v1.05|MT-32 1.05" ;;
+    5a5cb5a77d7d55ee69657c2f870416daed52dea7) echo "4|MT-32 Old v1.04|MT-32 1.04" ;;
+    7b8c2a5ddb42fd0732e2f22b3340dcf5360edf92) echo "5|MT-32 Blue Ridge|MT-32 BR" ;;
+    *) echo "99||" ;;
+  esac
+}
+
+mt32_new_ctrl_info() {
+  case "$1" in
+    47b52adefedaec475c925e54340e37673c11707c) echo "1|MT-32 New v2.07|MT-32 2.07" ;;
+    2869cf4c235d671668cfcb62415e2ce8323ad4ed) echo "2|MT-32 New v2.06|MT-32 2.06" ;;
+    2c16432b6c73dd2a3947cba950a0f4c19d6180eb) echo "3|MT-32 New v2.04|MT-32 2.04" ;;
+    *) echo "99||" ;;
+  esac
+}
+
+find_rom_by_name() {
+  local exact="$1"
+  shift
+  local f
+  if [ -n "$exact" ] && [ -f "$ROM_DIR/$exact" ]; then
+    printf '%s\n' "$ROM_DIR/$exact"
+    return 0
+  fi
+  for pat in "$@"; do
+    f="$(find "$ROM_DIR" -maxdepth 1 \( -type f -o -type l \) -iname "$pat" 2>/dev/null | sort | head -n1 || true)"
+    if [ -n "$f" ]; then
+      printf '%s\n' "$f"
+      return 0
+    fi
+  done
+  return 1
+}
+
+detect_rom_sets() {
+  if [ ! -d "$ROM_DIR" ]; then
+    return 0
+  fi
+  local cm_ctrl="" cm_prio=99 cm_label="" cm_short="" cm_pcm=""
+  local old_ctrl="" old_prio=99 old_label="" old_short=""
+  local new_ctrl="" new_prio=99 new_label="" new_short=""
+  local mt_pcm=""
+  local f base sz sum info p lbl sh
+
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    base="$(basename "$f")"
+    case "$base" in
+      .*|*.txt|*.TXT|*.md|*.MD) continue ;;
+    esac
+    sz="$(wc -c < "$f" 2>/dev/null | tr -d '[:space:]')"
+    case "$sz" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    if [ "$sz" -lt 32768 ] || [ "$sz" -gt 4194304 ]; then
+      continue
+    fi
+    sum="$(file_sha1 "$f" || true)"
+    [ -z "$sum" ] && continue
+
+    info="$(cm32l_ctrl_info "$sum")"
+    p="${info%%|*}"
+    if [ "$p" -lt "$cm_prio" ]; then
+      info="${info#*|}"
+      cm_label="${info%%|*}"
+      cm_short="${info#*|}"
+      cm_ctrl="$f"
+      cm_prio="$p"
+      continue
+    fi
+
+    if [ "$sum" = "289cc298ad532b702461bfc738009d9ebe8025ea" ] && [ -z "$cm_pcm" ]; then
+      cm_pcm="$f"
+      continue
+    fi
+
+    info="$(mt32_old_ctrl_info "$sum")"
+    p="${info%%|*}"
+    if [ "$p" -lt "$old_prio" ]; then
+      info="${info#*|}"
+      old_label="${info%%|*}"
+      old_short="${info#*|}"
+      old_ctrl="$f"
+      old_prio="$p"
+      continue
+    fi
+
+    info="$(mt32_new_ctrl_info "$sum")"
+    p="${info%%|*}"
+    if [ "$p" -lt "$new_prio" ]; then
+      info="${info#*|}"
+      new_label="${info%%|*}"
+      new_short="${info#*|}"
+      new_ctrl="$f"
+      new_prio="$p"
+      continue
+    fi
+
+    if [ "$sum" = "f6b1eebc4b2d200ec6d3d21d51325d5b48c60252" ] && [ -z "$mt_pcm" ]; then
+      mt_pcm="$f"
+      continue
+    fi
+  done < <(find "$ROM_DIR" -maxdepth 1 \( -type f -o -type l \) 2>/dev/null | sort)
+
+  if [ -z "$cm_ctrl" ]; then
+    cm_ctrl="$(find_rom_by_name "CM32L_CONTROL.ROM" "*cm32l*control*.rom" "*cm32l*ctrl*.rom" "*ctrl*cm32l*.rom" || true)"
+    [ -n "$cm_ctrl" ] && cm_label="CM-32L" && cm_short="CM-32L"
+  fi
+  [ -z "$cm_pcm" ] && cm_pcm="$(find_rom_by_name "CM32L_PCM.ROM" "*cm32l*pcm*.rom" "*pcm*cm32l*.rom" || true)"
+  [ -z "$mt_pcm" ] && mt_pcm="$(find_rom_by_name "MT32_PCM.ROM" "*mt32*pcm*.rom" "*pcm*mt32*.rom" || true)"
+
+  if [ -z "$new_ctrl" ]; then
+    new_ctrl="$(find_rom_by_name "" "*mt32*2_0*.rom" "*mt32*2.0*.rom" "*mt32*new*.rom" || true)"
+    [ -n "$new_ctrl" ] && new_label="MT-32 New" && new_short="MT-32 New"
+  fi
+  if [ -z "$old_ctrl" ]; then
+    old_ctrl="$(find_rom_by_name "MT32_CONTROL.ROM" "*mt32*1_0*.rom" "*mt32*1.0*.rom" "*mt32*old*.rom" "*mt32*control*.rom" "*mt32*ctrl*.rom" "*ctrl*mt32*.rom" || true)"
+    if [ -n "$new_ctrl" ] && [ "$old_ctrl" = "$new_ctrl" ]; then
+      old_ctrl=""
+    fi
+    [ -n "$old_ctrl" ] && old_label="MT-32 Old" && old_short="MT-32 Old"
+  fi
+
+  if [ -n "$cm_ctrl" ] && [ -n "$cm_pcm" ]; then
+    printf 'cm32l\t%s\t%s\t%s\t%s\n' "$cm_label" "$cm_short" "$(basename "$cm_ctrl")" "$(basename "$cm_pcm")"
+  fi
+  if [ -n "$old_ctrl" ] && [ -n "$mt_pcm" ]; then
+    printf 'mt32_old\t%s\t%s\t%s\t%s\n' "$old_label" "$old_short" "$(basename "$old_ctrl")" "$(basename "$mt_pcm")"
+  fi
+  if [ -n "$new_ctrl" ] && [ -n "$mt_pcm" ]; then
+    printf 'mt32_new\t%s\t%s\t%s\t%s\n' "$new_label" "$new_short" "$(basename "$new_ctrl")" "$(basename "$mt_pcm")"
+  fi
+}
+
+rom_set_get() {
+  local saved sets first="" id rest
+  saved="$(load_rom_set)"
+  sets="$(detect_rom_sets)"
+  if [ -z "$sets" ]; then
+    echo "none"
+    return 0
+  fi
+  while IFS=$'\t' read -r id rest; do
+    [ -z "$id" ] && continue
+    [ -z "$first" ] && first="$id"
+    if [ "$saved" = "$id" ]; then
+      echo "$id"
+      return 0
+    fi
+  done <<< "$sets"
+  echo "$first"
+}
+
+rom_set_label_get() {
+  local cur sets id label rest
+  cur="$(rom_set_get)"
+  [ "$cur" = "none" ] && return 0
+  sets="$(detect_rom_sets)"
+  while IFS=$'\t' read -r id label rest; do
+    if [ "$id" = "$cur" ]; then
+      printf '%s\n' "$label"
+      return 0
+    fi
+  done <<< "$sets"
+}
+
+rom_sets_cmd() {
+  local fmt="${1:-}"
+  local cur sets id label short ctrl pcm active first=1
+  cur="$(rom_set_get)"
+  sets="$(detect_rom_sets)"
+
+  if [ "$fmt" = "--json" ]; then
+    printf '['
+    while IFS=$'\t' read -r id label short ctrl pcm; do
+      [ -z "$id" ] && continue
+      active="false"
+      [ "$id" = "$cur" ] && active="true"
+      if [ "$first" -eq 0 ]; then
+        printf ','
+      fi
+      printf '{"id":"%s","label":"%s","short":"%s","control":"%s","pcm":"%s","active":%s}' \
+        "$(json_escape "$id")" "$(json_escape "$label")" "$(json_escape "$short")" \
+        "$(json_escape "$ctrl")" "$(json_escape "$pcm")" "$active"
+      first=0
+    done <<< "$sets"
+    printf ']\n'
+  else
+    while IFS=$'\t' read -r id label short ctrl pcm; do
+      [ -z "$id" ] && continue
+      printf '%s\t%s\t%s\t%s\n' "$id" "$label" "$ctrl" "$pcm"
+    done <<< "$sets"
+  fi
+}
+
+rom_set_cmd() {
+  local target="${1:-}"
+  local activate="${2:-}"
+  case "$target" in
+    cm32l|mt32_old|mt32_new|auto) ;;
+    *)
+      echo "사용법: midi-ctl rom set <cm32l|mt32_old|mt32_new|auto> [--activate]" >&2
+      exit 1
+      ;;
+  esac
+
+  if [ "$target" != "auto" ]; then
+    local sets found=0 id rest
+    sets="$(detect_rom_sets)"
+    while IFS=$'\t' read -r id rest; do
+      if [ "$id" = "$target" ]; then
+        found=1
+        break
+      fi
+    done <<< "$sets"
+    if [ "$found" -eq 0 ]; then
+      echo "[!] 요청한 ROM 세트를 찾을 수 없습니다: $target ($ROM_DIR)" >&2
+      exit 1
+    fi
+  fi
+
+  save_rom_set "$target"
+  if [ "$activate" = "--activate" ]; then
+    local was_off=0
+    midi_is_off && was_off=1
+    unit_disable_now mt32-fluidsynth.service
+    systemctl --user unmask munt.service >/dev/null 2>&1 || true
+    systemctl --user enable munt.service >/dev/null 2>&1 || true
+    systemctl --user restart munt.service
+    unit_enable_now midi-auto-connect.service
+    save_last_engine mt32
+    if [ "$was_off" -eq 1 ]; then
+      restore_hat_services_if_needed
+    fi
+  elif systemctl --user is-active --quiet munt.service; then
+    systemctl --user restart munt.service
+  fi
+}
+
+engine_get() {
+  local munt_on=0 fluid_on=0
+  systemctl --user is-active --quiet munt.service && munt_on=1 || true
+  systemctl --user is-active --quiet mt32-fluidsynth.service && fluid_on=1 || true
+  if [ "$munt_on" -eq 1 ] && [ "$fluid_on" -eq 1 ]; then
+    echo "both"
+  elif [ "$munt_on" -eq 1 ]; then
+    echo "mt32"
+  elif [ "$fluid_on" -eq 1 ]; then
+    echo "fluidsynth"
+  else
+    echo "standby"
+  fi
+}
+
+engine_set() {
+  local target="${1:-}"
+  local force="${2:-}"
+  local was_off=0
+  midi_is_off && was_off=1
+
+  case "$target" in
+    mt32)
+      if [ "$force" != "--force" ] && [ "$(roms_ready)" != "true" ]; then
+        echo "[!] MT-32 ROM 파일이 없습니다: $ROM_DIR" >&2
+        exit 1
+      fi
+      unit_disable_now mt32-fluidsynth.service
+      unit_enable_now munt.service
+      unit_enable_now midi-auto-connect.service
+      save_last_engine mt32
+      if [ "$was_off" -eq 1 ]; then
+        restore_hat_services_if_needed
+      fi
+      ;;
+    fluidsynth|sf2)
+      unit_disable_now munt.service
+      unit_enable_now mt32-fluidsynth.service
+      unit_enable_now midi-auto-connect.service
+      save_last_engine fluidsynth
+      if [ "$was_off" -eq 1 ]; then
+        restore_hat_services_if_needed
+      fi
+      ;;
+    both)
+      if [ "$force" != "--force" ] && [ "$(roms_ready)" != "true" ]; then
+        echo "[!] MT-32 ROM 파일이 없습니다: $ROM_DIR" >&2
+        exit 1
+      fi
+      unit_enable_now munt.service
+      unit_enable_now mt32-fluidsynth.service
+      unit_enable_now midi-auto-connect.service
+      save_last_engine both
+      if [ "$was_off" -eq 1 ]; then
+        restore_hat_services_if_needed
+      fi
+      ;;
+    standby|off)
+      if [ "$was_off" -eq 0 ]; then
+        local cur_panel="false" cur_uart="false"
+        if unit_installed midi-panel.service && { [ "$(unit_enabled midi-panel.service)" = "true" ] || [ "$(unit_active midi-panel.service)" = "true" ]; }; then
+          cur_panel="true"
+        fi
+        if unit_installed uart-midi.service && { [ "$(unit_enabled uart-midi.service)" = "true" ] || [ "$(unit_active uart-midi.service)" = "true" ]; }; then
+          cur_uart="true"
+        fi
+        save_hat_state "$cur_panel" "$cur_uart"
+      fi
+      unit_disable_now munt.service
+      unit_disable_now mt32-fluidsynth.service
+      unit_disable_now midi-auto-connect.service
+      if unit_installed midi-panel.service; then
+        unit_disable_now midi-panel.service
+      fi
+      if unit_installed uart-midi.service; then
+        unit_disable_now uart-midi.service
+      fi
+      ;;
+    *)
+      echo "사용법: midi-ctl engine set <mt32|fluidsynth|both|standby> [--force]" >&2
+      exit 1
+      ;;
+  esac
+}
+
+service_toggle_unit() {
+  local label="$1"
+  local unit="$2"
+  local action="${3:-}"
+  local next_state=""
+
+  if ! unit_installed "$unit"; then
+    if [ "$action" = "status" ]; then
+      echo "not-installed"
+      return 0
+    fi
+    echo "[!] ${label} 서비스(${unit})가 설치되어 있지 않습니다." >&2
+    exit 1
+  fi
+
+  case "$action" in
+    on)
+      unit_enable_now "$unit"
+      next_state="true"
+      ;;
+    off)
+      unit_disable_now "$unit"
+      next_state="false"
+      ;;
+    toggle)
+      if [ "$(unit_enabled "$unit")" = "true" ] || [ "$(unit_active "$unit")" = "true" ]; then
+        unit_disable_now "$unit"
+        next_state="false"
+      else
+        unit_enable_now "$unit"
+        next_state="true"
+      fi
+      ;;
+    status)
+      if [ "$(unit_enabled "$unit")" = "true" ] && [ "$(unit_active "$unit")" = "true" ]; then
+        echo "on"
+      elif [ "$(unit_enabled "$unit")" = "true" ]; then
+        echo "enabled"
+      else
+        echo "off"
+      fi
+      ;;
+    *)
+      echo "사용법: midi-ctl service ${label} <on|off|toggle|status>" >&2
+      exit 1
+      ;;
+  esac
+
+  if [ -n "$next_state" ]; then
+    if [ "$label" = "panel" ]; then
+      save_hat_state "$next_state" "$(load_last_uart)"
+    elif [ "$label" = "uart" ]; then
+      save_hat_state "$(load_last_panel)" "$next_state"
+    fi
+  fi
+}
+
+service_midi_cmd() {
+  local action="${1:-}"
+  case "$action" in
+    on)
+      local eng
+      eng="$(load_last_engine)"
+      if { [ "$eng" = "mt32" ] || [ "$eng" = "both" ]; } && [ "$(roms_ready)" != "true" ]; then
+        eng="fluidsynth"
+      fi
+      engine_set "$eng"
+      ;;
+    off)
+      engine_set standby
+      ;;
+    toggle)
+      if [ "$(engine_get)" != "standby" ] || [ "$(midi_is_enabled)" = "true" ]; then
+        engine_set standby
+      else
+        service_midi_cmd on
+      fi
+      ;;
+    status)
+      if [ "$(engine_get)" != "standby" ] || [ "$(midi_is_enabled)" = "true" ]; then
+        echo "on"
+      else
+        echo "off"
+      fi
+      ;;
+    *)
+      echo "사용법: midi-ctl service midi <on|off|toggle|status>" >&2
+      exit 1
+      ;;
+  esac
+}
+
+service_status_cmd() {
+  local eng last_eng midi_en midi_act auto_conn
+  local panel_inst panel_en panel_act
+  local uart_inst uart_en uart_act uart_dev
+
+  eng="$(engine_get)"
+  last_eng="$(load_last_engine)"
+  midi_en="$(midi_is_enabled)"
+  if [ "$eng" != "standby" ]; then
+    midi_act="true"
+  else
+    midi_act="false"
+  fi
+  auto_conn="$(unit_active midi-auto-connect.service)"
+
+  if unit_installed midi-panel.service; then
+    panel_inst="true"
+    panel_en="$(unit_enabled midi-panel.service)"
+    panel_act="$(unit_active midi-panel.service)"
+  else
+    panel_inst="false"
+    panel_en="false"
+    panel_act="false"
+  fi
+
+  if unit_installed uart-midi.service; then
+    uart_inst="true"
+    uart_en="$(unit_enabled uart-midi.service)"
+    uart_act="$(unit_active uart-midi.service)"
+  else
+    uart_inst="false"
+    uart_en="false"
+    uart_act="false"
+  fi
+  uart_dev="$(uart_device_present)"
+
+  if [ "${1:-}" = "--json" ]; then
+    printf '{"midi":{"enabled":%s,"active":%s,"engine":"%s","last_engine":"%s","auto_connect":%s},"panel":{"installed":%s,"enabled":%s,"active":%s},"uart":{"installed":%s,"enabled":%s,"active":%s,"device_present":%s}}\n' \
+      "$midi_en" "$midi_act" "$(json_escape "$eng")" "$(json_escape "$last_eng")" "$auto_conn" \
+      "$panel_inst" "$panel_en" "$panel_act" \
+      "$uart_inst" "$uart_en" "$uart_act" "$uart_dev"
+  else
+    echo "MIDI  : enabled=$midi_en active=$midi_act engine=$eng last=$last_eng auto_connect=$auto_conn"
+    echo "Panel : installed=$panel_inst enabled=$panel_en active=$panel_act"
+    echo "UART  : installed=$uart_inst enabled=$uart_en active=$uart_act device_present=$uart_dev"
+  fi
+}
+
+sf2_get() {
+  if [ -L "$SF2_LINK" ]; then
+    local resolved
+    resolved="$(readlink "$SF2_LINK" 2>/dev/null || true)"
+    if [ -n "$resolved" ]; then
+      basename "$resolved"
+    else
+      echo "FluidR3_GM.sf2"
+    fi
+  elif [ -f "$SF2_LINK" ]; then
+    basename "$SF2_LINK"
+  else
+    echo "FluidR3_GM.sf2"
+  fi
+}
+
+sf2_list() {
+  if [ ! -d "$SF2_DIR" ]; then
+    return 0
+  fi
+  find "$SF2_DIR" -maxdepth 1 \( -type f -o -type l \) 2>/dev/null \
+    | while IFS= read -r f; do
+        [ -z "$f" ] && continue
+        if is_soundfont_file "$f"; then
+          basename "$f"
+        fi
+      done \
+    | sort
+}
+
+sf2_set() {
+  local name="${1:-}"
+  local activate="${2:-}"
+
+  if [ -z "$name" ]; then
+    echo "사용법: midi-ctl sf2 set <파일명.sf2> [--activate]" >&2
+    exit 1
+  fi
+
+  case "$name" in
+    */*|.|..)
+      echo "[!] 잘못된 사운드폰트 파일명입니다: $name" >&2
+      exit 1
+      ;;
+  esac
+
+  local target="$SF2_DIR/$name"
+  if [ ! -e "$target" ]; then
+    echo "[!] 사운드폰트를 찾을 수 없습니다: $target" >&2
+    exit 1
+  fi
+
+  ln -sfn "$target" "$SF2_LINK"
+  if [ "$activate" = "--activate" ]; then
+    local was_off=0
+    midi_is_off && was_off=1
+    unit_disable_now munt.service
+    systemctl --user unmask mt32-fluidsynth.service >/dev/null 2>&1 || true
+    systemctl --user enable mt32-fluidsynth.service >/dev/null 2>&1 || true
+    systemctl --user restart mt32-fluidsynth.service
+    unit_enable_now midi-auto-connect.service
+    save_last_engine fluidsynth
+    if [ "$was_off" -eq 1 ]; then
+      restore_hat_services_if_needed
+    fi
+  elif systemctl --user is-active --quiet mt32-fluidsynth.service; then
+    systemctl --user restart mt32-fluidsynth.service
+  fi
+}
+
+vol_info() {
+  local out pct muted
+  out="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || echo "Volume: 0.00")"
+  pct="$(LC_NUMERIC=C awk '{printf "%d", ($2 * 100) + 0.5}' <<< "$out" 2>/dev/null || echo "0")"
+  case "$pct" in
+    ''|*[!0-9]*) pct=0 ;;
+  esac
+  if grep -q "MUTED" <<< "$out"; then
+    muted="true"
+  else
+    muted="false"
+  fi
+  printf '%s %s\n' "$pct" "$muted"
+}
+
+normalize_vol_step() {
+  local raw="$1"
+  if [[ "$raw" =~ ^[0-9]+$ ]]; then
+    printf '%s%%' "$raw"
+  elif [[ "$raw" =~ ^[0-9]+(\.[0-9]+)?%?$ ]]; then
+    printf '%s' "$raw"
+  else
+    echo "[!] 잘못된 볼륨 단계입니다: $raw (예: 5%, 5, 0.05)" >&2
+    return 1
+  fi
+}
+
+volume_set() {
+  local raw="${1:-}"
+  local val
+  case "$raw" in
+    mute)
+      wpctl set-mute @DEFAULT_AUDIO_SINK@ 1
+      ;;
+    unmute)
+      wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+      ;;
+    toggle)
+      wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+      ;;
+    +*)
+      val="$(normalize_vol_step "${raw#+}")" || exit 1
+      wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "${val}+"
+      ;;
+    -*)
+      val="$(normalize_vol_step "${raw#-}")" || exit 1
+      wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "${val}-"
+      ;;
+    *)
+      if [ -z "$raw" ]; then
+        echo "[!] 볼륨 값을 입력하세요 (예: 70%, 70, 0.7, +5%, -5%, mute, unmute, toggle)" >&2
+        exit 1
+      fi
+      if [[ "$raw" =~ ^[0-9]+$ ]]; then
+        if [ "$raw" -gt 100 ]; then
+          echo "[!] 볼륨 값은 0~100 사이여야 합니다: $raw" >&2
+          exit 1
+        fi
+        wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "${raw}%"
+      elif [[ "$raw" =~ ^[0-9]+%$ ]]; then
+        local num="${raw%\%}"
+        if [ "$num" -gt 100 ]; then
+          echo "[!] 볼륨 값은 0%~100% 사이여야 합니다: $raw" >&2
+          exit 1
+        fi
+        wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "$raw"
+      elif [[ "$raw" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]]; then
+        wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "$raw"
+      else
+        echo "[!] 잘못된 볼륨 값입니다: $raw (예: 70%, 70, 0.7, +5%, -5%, mute, unmute, toggle)" >&2
+        exit 1
+      fi
+      ;;
+  esac
+}
+
+sink_name() {
+  wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null \
+    | sed -n 's/.*node\.description = "\(.*\)"[[:space:]]*$/\1/p' \
+    | head -n1 || echo "PipeWire"
+}
+
+sink_list_raw() {
+  wpctl status 2>/dev/null | awk '
+    /^Audio$/ { in_audio = 1; next }
+    in_audio && /^(Video|Settings)$/ { in_audio = 0; in_sinks = 0; next }
+    in_audio && /Sinks:/ { in_sinks = 1; next }
+    in_sinks {
+      line = $0
+      sub(/^[│├└─ \t]+/, "", line)
+      if (line == "" || line ~ /^(Sources|Sink endpoints|Source endpoints|Streams|Filters):/) {
+        in_sinks = 0
+        next
+      }
+      is_def = "false"
+      if (line ~ /^\*/) {
+        is_def = "true"
+        sub(/^\*[ \t]*/, "", line)
+      }
+      if (match(line, /^[0-9]+\./)) {
+        id = substr(line, RSTART, RLENGTH - 1)
+        rest = substr(line, RSTART + RLENGTH)
+        sub(/^[ \t]+/, "", rest)
+        sub(/[ \t]*\[vol:.*$/, "", rest)
+        sub(/[ \t]+$/, "", rest)
+        if (rest != "") {
+          printf "%s\t%s\t%s\n", id, is_def, rest
+        }
+      }
+    }
+  ' || true
+}
+
+sink_list() {
+  local fmt="${1:-}"
+  if [ "$fmt" = "--json" ]; then
+    local first=1 id is_def name
+    printf '['
+    while IFS=$'\t' read -r id is_def name; do
+      [ -z "$id" ] && continue
+      if [ "$first" -eq 0 ]; then
+        printf ','
+      fi
+      printf '{"id":%s,"name":"%s","default":%s}' "$id" "$(json_escape "$name")" "$is_def"
+      first=0
+    done < <(sink_list_raw)
+    printf ']\n'
+  else
+    sink_list_raw
+  fi
+}
+
+sink_set() {
+  local id="${1:-}"
+  if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+    echo "[!] 올바른 Sink ID(정수)를 입력하세요: $id" >&2
+    exit 1
+  fi
+  wpctl set-default "$id"
+}
+
+midi_ports_raw() {
+  local flag="$1"
+  aconnect "$flag" -l 2>/dev/null | awk '
+    /^client [0-9]+:/ {
+      line = $0
+      sub(/^client /, "", line)
+      split(line, parts, ":")
+      client = parts[1]
+      cname = ""
+      if (match($0, /\x27[^\x27]*\x27/)) {
+        cname = substr($0, RSTART + 1, RLENGTH - 2)
+      }
+      next
+    }
+    /^[ \t]+[0-9]+[ \t]+/ {
+      port = $1
+      pname = ""
+      if (match($0, /\x27[^\x27]*\x27/)) {
+        pname = substr($0, RSTART + 1, RLENGTH - 2)
+      }
+      label = cname
+      if (pname != "" && pname != cname) {
+        label = cname " - " pname
+      }
+      gsub(/\t/, " ", label)
+      if (client != "" && port != "") {
+        printf "%s\t%s\t%s\n", client, port, label
+      }
+    }
+  ' || true
+}
+
+midi_ports_json_array() {
+  local flag="$1"
+  local first=1 client port name
+  printf '['
+  while IFS=$'\t' read -r client port name; do
+    [ -z "$client" ] && continue
+    if [ "$first" -eq 0 ]; then
+      printf ','
+    fi
+    printf '{"client":%s,"port":%s,"name":"%s"}' "$client" "$port" "$(json_escape "$name")"
+    first=0
+  done < <(midi_ports_raw "$flag")
+  printf ']'
+}
+
+midi_list() {
+  local fmt="${1:-}"
+  if [ "$fmt" = "--json" ]; then
+    printf '{"inputs":'
+    midi_ports_json_array -i
+    printf ',"outputs":'
+    midi_ports_json_array -o
+    printf '}\n'
+  else
+    echo "Inputs:"
+    midi_ports_raw -i | awk -F'\t' '{printf "  %s:%s\t%s\n", $1, $2, $3}'
+    echo "Outputs:"
+    midi_ports_raw -o | awk -F'\t' '{printf "  %s:%s\t%s\n", $1, $2, $3}'
+  fi
+}
+
+ip_addr() {
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src") {print $(i+1); exit}}' || echo "Offline"
+}
+
+cmd_status() {
+  local eng sf2 vol muted sink ip r_ready r_set r_set_label
+  local midi_en last_eng auto_conn
+  local panel_inst panel_en panel_act
+  local uart_inst uart_en uart_act uart_dev
+
+  eng="$(engine_get)"
+  last_eng="$(load_last_engine)"
+  midi_en="$(midi_is_enabled)"
+  auto_conn="$(unit_active midi-auto-connect.service)"
+  sf2="$(sf2_get)"
+  read -r vol muted <<< "$(vol_info)"
+  sink="$(sink_name)"
+  [ -z "$sink" ] && sink="PipeWire"
+  ip="$(ip_addr)"
+  [ -z "$ip" ] && ip="Offline"
+  r_ready="$(roms_ready)"
+  r_set="$(rom_set_get)"
+  r_set_label="$(rom_set_label_get)"
+
+  if unit_installed midi-panel.service; then
+    panel_inst="true"
+    panel_en="$(unit_enabled midi-panel.service)"
+    panel_act="$(unit_active midi-panel.service)"
+  else
+    panel_inst="false"
+    panel_en="false"
+    panel_act="false"
+  fi
+
+  if unit_installed uart-midi.service; then
+    uart_inst="true"
+    uart_en="$(unit_enabled uart-midi.service)"
+    uart_act="$(unit_active uart-midi.service)"
+  else
+    uart_inst="false"
+    uart_en="false"
+    uart_act="false"
+  fi
+  uart_dev="$(uart_device_present)"
+
+  if [ "${1:-}" = "--json" ]; then
+    printf '{"engine":"%s","soundfont":"%s","volume":%s,"muted":%s,"sink":"%s","ip":"%s","roms_ready":%s,"rom_set":"%s","rom_set_label":"%s","midi_enabled":%s,"last_engine":"%s","auto_connect":%s,"panel_installed":%s,"panel_enabled":%s,"panel_active":%s,"uart_installed":%s,"uart_enabled":%s,"uart_active":%s,"uart_device_present":%s}\n' \
+      "$(json_escape "$eng")" \
+      "$(json_escape "$sf2")" \
+      "$vol" \
+      "$muted" \
+      "$(json_escape "$sink")" \
+      "$(json_escape "$ip")" \
+      "$r_ready" \
+      "$(json_escape "$r_set")" \
+      "$(json_escape "$r_set_label")" \
+      "$midi_en" \
+      "$(json_escape "$last_eng")" \
+      "$auto_conn" \
+      "$panel_inst" \
+      "$panel_en" \
+      "$panel_act" \
+      "$uart_inst" \
+      "$uart_en" \
+      "$uart_act" \
+      "$uart_dev"
+  else
+    echo "Engine    : $eng (enabled: $midi_en, last: $last_eng, auto_connect: $auto_conn)"
+    echo "SoundFont : $sf2"
+    echo "ROMs Ready: $r_ready"
+    if [ -n "$r_set_label" ]; then
+      echo "ROM Set   : $r_set_label ($r_set)"
+    else
+      echo "ROM Set   : $r_set"
+    fi
+    echo "Volume    : ${vol}% (muted: $muted)"
+    echo "Sink      : $sink"
+    echo "HAT Panel : installed=$panel_inst enabled=$panel_en active=$panel_act"
+    echo "HAT UART  : installed=$uart_inst enabled=$uart_en active=$uart_act device_present=$uart_dev"
+    echo "IP        : $ip"
+  fi
+}
+
+case "${1:-}" in
+  engine)
+    case "${2:-}" in
+      get)    engine_get ;;
+      set)    engine_set "${3:-}" "${4:-}" ;;
+      toggle)
+        if [ "$(engine_get)" = "mt32" ]; then
+          engine_set fluidsynth
+        else
+          engine_set mt32
+        fi
+        ;;
+      *) echo "사용법: midi-ctl engine <get|set|toggle>" >&2; exit 1 ;;
+    esac
+    ;;
+  service)
+    case "${2:-}" in
+      status) service_status_cmd "${3:-}" ;;
+      midi)   service_midi_cmd "${3:-}" ;;
+      panel)  service_toggle_unit "panel" "midi-panel.service" "${3:-}" ;;
+      uart)   service_toggle_unit "uart" "uart-midi.service" "${3:-}" ;;
+      *) echo "사용법: midi-ctl service <status [--json]|midi|panel|uart> <on|off|toggle|status>" >&2; exit 1 ;;
+    esac
+    ;;
+  sf2)
+    case "${2:-}" in
+      list)
+        if [ "${3:-}" = "--json" ]; then
+          sf2_list | json_array
+        else
+          sf2_list
+        fi
+        ;;
+      get)  sf2_get ;;
+      set)  sf2_set "${3:-}" "${4:-}" ;;
+      *) echo "사용법: midi-ctl sf2 <list [--json]|get|set>" >&2; exit 1 ;;
+    esac
+    ;;
+  rom)
+    case "${2:-}" in
+      list)
+        if [ "${3:-}" = "--json" ]; then
+          rom_list | json_array
+        else
+          rom_list
+        fi
+        ;;
+      sets) rom_sets_cmd "${3:-}" ;;
+      get)  rom_set_get ;;
+      set)  rom_set_cmd "${3:-}" "${4:-}" ;;
+      *) echo "사용법: midi-ctl rom <list [--json]|sets [--json]|get|set <cm32l|mt32_old|mt32_new|auto> [--activate]>" >&2; exit 1 ;;
+    esac
+    ;;
+  volume)
+    case "${2:-}" in
+      get)  vol_info ;;
+      up)
+        step="$(normalize_vol_step "${3:-5%}")" || exit 1
+        wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "${step}+"
+        ;;
+      down)
+        step="$(normalize_vol_step "${3:-5%}")" || exit 1
+        wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ "${step}-"
+        ;;
+      set)  volume_set "${3:-}" ;;
+      *) echo "사용법: midi-ctl volume <get|up|down|set>" >&2; exit 1 ;;
+    esac
+    ;;
+  sink)
+    case "${2:-}" in
+      ""|get) sink_name ;;
+      list)   sink_list "${3:-}" ;;
+      set)    sink_set "${3:-}" ;;
+      *) echo "사용법: midi-ctl sink [get|list [--json]|set <ID>]" >&2; exit 1 ;;
+    esac
+    ;;
+  midi)
+    case "${2:-}" in
+      list) midi_list "${3:-}" ;;
+      *) echo "사용법: midi-ctl midi list [--json]" >&2; exit 1 ;;
+    esac
+    ;;
+  status)
+    cmd_status "${2:-}"
+    ;;
+  update)
+    if [ ! -x "$UPDATE_SCRIPT" ]; then
+      echo "[!] 업데이트 스크립트를 찾을 수 없습니다: $UPDATE_SCRIPT" >&2
+      exit 1
+    fi
+    case "${2:-}" in
+      check|--check)
+        exec "$UPDATE_SCRIPT" --check "${3:-}"
+        ;;
+      status|--status)
+        exec "$UPDATE_SCRIPT" --status "${3:-}"
+        ;;
+      --force)
+        if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+          exec "$UPDATE_SCRIPT" --apply --force
+        else
+          exec sudo "$UPDATE_SCRIPT" --apply --force
+        fi
+        ;;
+      ""|apply|--apply)
+        if [ "${3:-}" = "--force" ]; then
+          if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+            exec "$UPDATE_SCRIPT" --apply --force
+          else
+            exec sudo "$UPDATE_SCRIPT" --apply --force
+          fi
+        else
+          if [ "${EUID:-$(id -u)}" -eq 0 ]; then
+            exec "$UPDATE_SCRIPT" --apply
+          else
+            exec sudo "$UPDATE_SCRIPT" --apply
+          fi
+        fi
+        ;;
+      *)
+        echo "사용법: midi-ctl update [check [--json]|status [--json]|--force]" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  *)
+    cat <<USAGE
+mt32-pipewire 공용 제어 도구 (midi-ctl)
+
+사용법:
+  midi-ctl status [--json]
+  midi-ctl engine <get|toggle|set mt32|fluidsynth|both|standby [--force]>
+  midi-ctl service <status [--json]|midi|panel|uart> [on|off|toggle|status]
+  midi-ctl sf2 <list [--json]|get|set FILE.sf2 [--activate]>
+  midi-ctl rom <list [--json]|sets [--json]|get|set cm32l|mt32_old|mt32_new|auto [--activate]>
+  midi-ctl volume <get|up [5%]|down [5%]|set 70%|+5%|-5%|mute|unmute|toggle>
+  midi-ctl sink [get|list [--json]|set ID]
+  midi-ctl midi list [--json]
+  midi-ctl update [check [--json]|status [--json]|--force]
+USAGE
+    exit 1
+    ;;
+esac

@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Midi Dashboard</title>
+  <!-- Theme Preload (Prevent FOUC) -->
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('midi_dashboard_theme') || localStorage.getItem('musicbox_theme') || 'system';
+        var isLight = mode === 'light' || (mode === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+        document.documentElement.classList.toggle('light-mode', !!isLight);
+      } catch (e) {}
+    })();
+  </script>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <!-- Vue 3 CDN -->
+  <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
+  <style>
+    [v-cloak] { display: none !important; }
+    main[style*="display: none"] { display: none !important; }
+    i[data-lucide] {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      vertical-align: middle;
+      font-style: normal;
+      line-height: 1;
+    }
+    i[data-lucide] > svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+    button:disabled {
+      cursor: not-allowed !important;
+    }
+  </style>
+  <link rel="stylesheet" href="/static/css/style.css?v=20261225_05">
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+</head>
+
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased flex flex-col">
+  <div id="app" class="flex-1 flex flex-col max-w-5xl w-full mx-auto p-4 md:p-6" v-cloak>
+
+    <!-- Toast Notification -->
+    <div v-if="toast.message"
+      :class="[
+        'fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl border shadow-2xl text-xs font-medium flex items-center space-x-2 max-w-sm transition',
+        toast.type === 'error'
+          ? 'bg-red-950/90 border-red-500/40 text-red-200'
+          : 'bg-slate-900/95 border-emerald-500/40 text-emerald-300'
+      ]">
+      <i :data-lucide="toast.type === 'error' ? 'alert-circle' : 'check-circle'" class="w-4 h-4 shrink-0"></i>
+      <span class="break-words">{{ toast.message }}</span>
+    </div>
+
+    <!-- Top Header -->
+    <header class="flex items-center justify-between pb-4 mb-4 border-b border-slate-800/80">
+      <div class="flex items-center space-x-3 min-w-0">
+        <button type="button" @click="selectTab('midi')"
+          class="w-10 h-10 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-purple-500/20 shrink-0 cursor-pointer hover:brightness-110 active:scale-95 transition"
+          title="MIDI 제어로 이동" aria-label="MIDI 제어로 이동">
+          <i data-lucide="piano" class="w-5 h-5 text-white"></i>
+        </button>
+        <div class="flex items-center space-x-2 min-w-0 flex-wrap gap-y-1">
+          <h1 class="text-xl font-bold tracking-tight text-white truncate">Midi Dashboard</h1>
+          <span :class="[
+            'inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0',
+            status.engine === 'standby'
+              ? 'bg-slate-800 text-slate-400 border-slate-700/80'
+              : 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+          ]">
+            <span class="w-1.5 h-1.5 rounded-full mr-1"
+              :class="status.engine === 'standby' ? 'bg-slate-500' : 'bg-emerald-400 animate-pulse'"></span>
+            {{ engineLabel(status.engine) }}
+          </span>
+          <span v-if="mockMode"
+            class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
+            Mock 모드
+          </span>
+        </div>
+      </div>
+
+      <div class="flex items-center space-x-2">
+        <!-- Music Dashboard Quick Link (auto-shown only when running on same host) -->
+        <a v-if="musicDashboard.active" :href="musicDashboardUrl"
+          class="inline-flex items-center justify-center p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-purple-400 transition"
+          title="Music Dashboard로 이동" aria-label="Music Dashboard로 이동">
+          <i data-lucide="music" class="w-4 h-4"></i>
+        </a>
+
+        <!-- Theme Toggle Button (System -> Light -> Dark) -->
+        <button type="button" @click="cycleTheme"
+          class="inline-flex items-center justify-center p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-purple-400 transition"
+          :title="themeTitle" :aria-label="themeTitle">
+          <i :data-lucide="themeIcon" class="w-4 h-4"></i>
+        </button>
+
+        <!-- Power Menu Modal Trigger -->
+        <button type="button" @click="openPowerMenu"
+          class="inline-flex items-center justify-center p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-red-400 transition"
+          title="전원 관리" aria-label="전원 관리">
+          <i data-lucide="power" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <nav class="flex items-center gap-1.5 overflow-x-auto pb-1 mb-6 no-scrollbar select-none">
+      <button v-for="tab in tabs" :key="tab.id" @click="selectTab(tab.id)"
+        :class="[
+          'md:flex-1 flex items-center justify-center space-x-1.5 px-3 py-2 rounded-xl text-xs sm:text-[13px] font-medium transition-all whitespace-nowrap shrink-0',
+          activeTab === tab.id
+            ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+        ]">
+        <i :data-lucide="tab.icon" class="w-3.5 h-3.5 shrink-0"></i>
+        <span>{{ tab.name }}</span>
+        <i v-if="!adminAuthenticated && (tab.id === 'assets' || tab.id === 'services')"
+          data-lucide="lock" class="w-3 h-3 opacity-70 shrink-0"></i>
+      </button>
+    </nav>
+
+    <!-- TAB 1: MIDI CONTROL -->
+    <main v-show="activeTab === 'midi'" class="space-y-6">
+      <!-- Synthesizer Engine Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-5">
+        <div class="flex items-center space-x-2.5 min-w-0">
+          <i data-lucide="music" class="w-5 h-5 text-purple-400 shrink-0"></i>
+          <div class="min-w-0">
+            <h2 class="text-base font-semibold text-slate-100">신디사이저 엔진</h2>
+            <p class="text-xs text-slate-400 mt-0.5">엔진 전환 설정은 재부팅 후에도 유지됩니다.</p>
+          </div>
+        </div>
+
+        <!-- ROM Warning Banner -->
+        <div v-if="!status.roms_ready"
+          class="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300 flex items-start space-x-2.5">
+          <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 mt-0.5"></i>
+          <div>
+            <p class="font-semibold">MT-32 / CM-32L ROM 파일이 감지되지 않았습니다.</p>
+            <p class="mt-0.5 text-amber-200/80">MT-32 모드를 사용하려면 <strong>사운드폰트 &amp; ROM</strong> 탭에서 ROM 파일을 업로드하세요.</p>
+          </div>
+        </div>
+
+        <!-- 4-Way Engine Selector -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <button v-for="eng in engineOptions" :key="eng.id" type="button"
+            @click="setEngine(eng.id)"
+            :disabled="busy.engine || ((eng.id === 'mt32' || eng.id === 'both') && !status.roms_ready)"
+            :class="[
+              'p-3.5 rounded-xl border text-left transition flex flex-col space-y-1.5 disabled:opacity-45',
+              status.engine === eng.id
+                ? 'bg-purple-950/30 border-purple-500/60 shadow-md shadow-purple-950/30'
+                : 'bg-slate-900/60 border-slate-800/80 hover:border-slate-700'
+            ]">
+            <div class="flex items-center justify-between w-full">
+              <i :data-lucide="eng.icon" class="w-4 h-4"
+                :class="status.engine === eng.id ? 'text-purple-400' : 'text-slate-400'"></i>
+              <span v-if="status.engine === eng.id" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            </div>
+            <span class="text-sm font-semibold text-slate-100">{{ eng.label }}</span>
+            <span class="text-[11px] text-slate-400">{{ eng.desc }}</span>
+          </button>
+        </div>
+
+        <!-- Quick SoundFont Selector -->
+        <div class="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex items-center space-x-2 text-xs text-slate-400">
+            <i data-lucide="disc" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+            <span>현재 사운드폰트</span>
+          </div>
+          <div class="flex items-center gap-2 min-w-0 sm:max-w-md w-full">
+            <select v-model="selectedSF2"
+              class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs text-slate-100 focus:outline-none focus:border-purple-500">
+              <option v-for="f in sf2Files" :key="f.name" :value="f.name">{{ f.name }}</option>
+            </select>
+            <button type="button" @click="selectSF2File(selectedSF2, true)"
+              :disabled="!selectedSF2 || busy.sf2"
+              class="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold shrink-0 transition disabled:opacity-45">
+              적용
+            </button>
+          </div>
+        </div>
+
+        <!-- Quick MT-32 ROM Set Selector -->
+        <div v-if="romSets.length > 0" class="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div class="flex items-center space-x-2 text-xs text-slate-400">
+            <i data-lucide="cpu" class="w-4 h-4 text-amber-400 shrink-0"></i>
+            <span>현재 MT-32 ROM</span>
+          </div>
+          <div class="flex items-center gap-2 min-w-0 sm:max-w-md w-full">
+            <select v-model="selectedROMSet"
+              class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700/80 text-xs text-slate-100 focus:outline-none focus:border-purple-500">
+              <option v-for="r in romSets" :key="r.id" :value="r.id">{{ r.label }}</option>
+            </select>
+            <button type="button" @click="selectROMSet(selectedROMSet, true)"
+              :disabled="!selectedROMSet || busy.rom"
+              class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold shrink-0 transition disabled:opacity-45">
+              적용
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- MIDI File Player Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+          <div class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="play-circle" class="w-5 h-5 text-emerald-400 shrink-0"></i>
+            <div class="min-w-0">
+              <div class="flex items-center space-x-2 flex-wrap gap-y-1">
+                <h2 class="text-base font-semibold text-slate-100">MIDI 파일 플레이어</h2>
+                <span v-if="playback.playing"
+                  class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse mr-1"></span>
+                  재생 중
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">Midi Through(14:0) 경유 · 현재 활성 엔진 및 HAT OLED 실시간 연동</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0 flex-wrap">
+            <button v-if="playback.playing" type="button" @click="stopMidiPlayback" :disabled="busy.midi_play"
+              class="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-semibold transition disabled:opacity-50">
+              <i data-lucide="square" class="w-3.5 h-3.5"></i>
+              <span>정지</span>
+            </button>
+            <input ref="midiFileInput" type="file" accept=".mid,.midi,.smf,.kar" class="hidden" @change="uploadMidiFile" />
+            <button type="button" @click="$refs.midiFileInput.click()" :disabled="busy.upload_midi"
+              class="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition disabled:opacity-50">
+              <i :data-lucide="busy.upload_midi ? 'loader' : 'upload'" :class="['w-3.5 h-3.5', busy.upload_midi ? 'animate-spin' : '']"></i>
+              <span>{{ busy.upload_midi ? '업로드 중...' : 'MIDI 업로드' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="midiPlayPorts.length > 1" class="flex items-center justify-between gap-2 text-xs">
+          <span class="text-slate-400">재생 대상 포트</span>
+          <select v-model="selectedMidiPort"
+            class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-xs text-slate-100 focus:outline-none focus:border-purple-500">
+            <option v-for="p in midiPlayPorts" :key="p.value" :value="p.value">{{ p.label }}</option>
+          </select>
+        </div>
+
+        <div v-if="midiFiles.length > 0" class="space-y-2">
+          <div v-for="file in midiFiles" :key="file.name"
+            :class="[
+              'p-3 rounded-xl border flex items-center justify-between gap-3 transition',
+              file.active
+                ? 'bg-emerald-950/25 border-emerald-500/50'
+                : 'bg-slate-900/60 border-slate-800/80 hover:border-slate-700'
+            ]">
+            <div class="flex items-center space-x-3 min-w-0">
+              <button type="button"
+                @click="file.active ? stopMidiPlayback() : playMidiFile(file.name)"
+                :disabled="busy.midi_play || (!file.active && status.engine === 'standby')"
+                :title="file.active ? '정지' : (status.engine === 'standby' ? '먼저 신디사이저 엔진을 켜세요' : '재생')"
+                :class="[
+                  'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition disabled:opacity-40',
+                  file.active
+                    ? 'bg-red-500/20 text-red-300 border border-red-500/40 hover:bg-red-500/30'
+                    : 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/35'
+                ]">
+                <i :data-lucide="file.active ? 'square' : 'play'" class="w-4 h-4"></i>
+              </button>
+              <div class="min-w-0">
+                <div class="flex items-center space-x-2">
+                  <p class="text-sm font-medium text-slate-100 truncate">{{ file.name }}</p>
+                  <span v-if="file.active"
+                    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                    재생 중
+                  </span>
+                </div>
+                <p class="text-[11px] font-mono text-slate-500">{{ formatBytes(file.size_bytes) }}</p>
+              </div>
+            </div>
+
+            <button type="button" @click="deleteMidiFile(file.name)" :disabled="file.active || busy.midi_play"
+              :title="file.active ? '재생 중인 파일은 삭제할 수 없습니다' : '삭제'"
+              class="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-35 transition shrink-0">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        <div v-else class="text-center py-6 text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl">
+          업로드된 MIDI 파일(.mid)이 없습니다. 우측 상단 버튼으로 업로드해 바로 재생해 보세요.
+        </div>
+      </div>
+
+      <!-- Volume Control Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="volume-2" class="w-5 h-5 text-purple-400 shrink-0"></i>
+            <h2 class="text-base font-semibold text-slate-100">마스터 볼륨 제어</h2>
+          </div>
+
+          <button type="button" @click="toggleMute"
+            :class="[
+              'px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center space-x-1.5 transition self-start sm:self-auto',
+              status.muted
+                ? 'bg-red-500/10 border-red-500/30 text-red-400'
+                : 'bg-slate-800/80 border-slate-700/80 text-slate-300 hover:bg-slate-700'
+            ]">
+            <i :data-lucide="status.muted ? 'volume-x' : 'volume-2'" class="w-3.5 h-3.5"></i>
+            <span>{{ status.muted ? '음소거 됨' : '음소거' }}</span>
+          </button>
+        </div>
+
+        <div class="flex items-center space-x-4 my-6">
+          <input type="range" min="0" max="100" v-model.number="status.volume"
+            @input="onVolumeInput" @change="applyVolume"
+            class="volume-slider flex-1" />
+          <span class="text-2xl font-bold w-16 text-right font-mono"
+            :class="status.muted ? 'text-red-400 line-through' : 'text-purple-400'">
+            {{ status.volume }}%
+          </span>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2 pt-2">
+          <button v-for="preset in [20, 40, 60, 80]" :key="preset" type="button"
+            @click="setPresetVolume(preset)"
+            class="py-1.5 bg-slate-800/60 hover:bg-slate-700/60 border border-slate-700/40 rounded-lg text-xs font-mono text-slate-300 transition">
+            {{ preset }}%
+          </button>
+        </div>
+      </div>
+
+      <!-- Output Sink Selector -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl">
+        <div class="flex items-center justify-between mb-4">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="speaker" class="w-5 h-5 text-indigo-400"></i>
+            <h2 class="text-base font-semibold text-slate-100">오디오 출력 장치 (Sink)</h2>
+          </div>
+          <button type="button" @click="fetchStatus"
+            class="inline-flex items-center justify-center p-1.5 text-slate-400 hover:text-slate-200 transition"
+            title="새로고침">
+            <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div v-if="sinks.length > 0" class="space-y-2">
+          <div v-for="sink in sinks" :key="sink.id" @click="setDefaultSink(sink.id)"
+            :class="[
+              'p-4 rounded-xl border flex items-center justify-between cursor-pointer transition',
+              sink.default
+                ? 'bg-purple-950/30 border-purple-500/50 shadow-md shadow-purple-950/40'
+                : 'bg-slate-900/50 border-slate-800/80 hover:border-slate-700'
+            ]">
+            <div class="flex items-center space-x-3 min-w-0">
+              <div :class="[
+                'w-8 h-8 rounded-lg flex items-center justify-center shrink-0',
+                sink.default ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-400'
+              ]">
+                <i data-lucide="speaker" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <p class="text-sm font-medium text-slate-200 truncate">{{ sink.name }}</p>
+                <p class="text-xs text-slate-500 font-mono">ID: {{ sink.id }}</p>
+              </div>
+            </div>
+            <div class="shrink-0 ml-2">
+              <span v-if="sink.default"
+                class="px-2.5 py-1 rounded-full text-xs font-semibold bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                기본 출력
+              </span>
+              <span v-else class="text-xs text-slate-500 hover:text-slate-300">선택하기</span>
+            </div>
+          </div>
+        </div>
+        <div v-else class="text-center py-6 text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl">
+          감지된 PipeWire 출력 장치가 없습니다.
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 2: SOUNDFONTS & ROMS -->
+    <main v-show="activeTab === 'assets'" class="space-y-6">
+      <!-- SoundFont Management Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="disc" class="w-5 h-5 text-cyan-400"></i>
+            <div>
+              <h2 class="text-base font-semibold text-slate-100">SoundFont 관리</h2>
+              <p class="text-xs text-slate-400 mt-0.5">파일명·확장자 무관 (<code class="font-mono text-slate-300">RIFF sfbk</code> 자동 인식) · mt32-pi 동반 <code class="font-mono text-slate-300">.cfg</code> 설정 지원</p>
+            </div>
+          </div>
+
+          <div class="shrink-0">
+            <input ref="sf2FileInput" type="file" class="hidden" @change="uploadSF2" />
+            <button type="button" @click="$refs.sf2FileInput.click()" :disabled="busy.upload_sf2"
+              class="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition disabled:opacity-50">
+              <i :data-lucide="busy.upload_sf2 ? 'loader' : 'upload'" :class="['w-3.5 h-3.5', busy.upload_sf2 ? 'animate-spin' : '']"></i>
+              <span>{{ busy.upload_sf2 ? '업로드 중...' : 'SoundFont / .cfg 업로드' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="sf2Files.length > 0" class="space-y-2">
+          <div v-for="file in sf2Files" :key="file.name"
+            :class="[
+              'p-3.5 rounded-xl border flex items-center justify-between gap-3 transition',
+              file.active
+                ? 'bg-purple-950/30 border-purple-500/50'
+                : 'bg-slate-900/60 border-slate-800/80 hover:border-slate-700'
+            ]">
+            <div class="flex items-center space-x-3 min-w-0">
+              <div :class="[
+                'w-8 h-8 rounded-lg flex items-center justify-center shrink-0',
+                file.active ? 'bg-purple-600 text-white' : 'bg-slate-800 text-slate-400'
+              ]">
+                <i data-lucide="disc" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center space-x-2">
+                  <p class="text-sm font-medium text-slate-100 truncate">{{ file.name }}</p>
+                  <span v-if="file.active"
+                    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                    사용 중
+                  </span>
+                  <span v-if="file.has_cfg"
+                    class="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shrink-0">
+                    <span>.cfg</span>
+                    <button type="button" @click.stop="deleteSF2Cfg(file.cfg_name)" :disabled="busy.sf2"
+                      :title="file.cfg_name + ' 설정 삭제'"
+                      class="hover:text-red-300 leading-none disabled:opacity-40 cursor-pointer">×</button>
+                  </span>
+                </div>
+                <p class="text-[11px] font-mono text-slate-500">{{ formatBytes(file.size_bytes) }}</p>
+              </div>
+            </div>
+
+            <div class="flex items-center space-x-1.5 shrink-0">
+              <button v-if="!file.active" type="button" @click="selectSF2File(file.name, true)" :disabled="busy.sf2"
+                class="px-3 py-1.5 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/30 text-purple-300 text-xs font-medium transition">
+                적용
+              </button>
+              <button type="button" @click="deleteSF2File(file.name)" :disabled="file.active || busy.sf2"
+                :title="file.active ? '현재 사용 중인 사운드폰트는 삭제할 수 없습니다' : '삭제'"
+                class="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 disabled:opacity-35 transition">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div v-else class="text-center py-8 text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl">
+          설치된 .sf2 파일이 없습니다. 우측 상단 버튼으로 업로드하세요.
+        </div>
+      </div>
+
+      <!-- ROM Management Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="cpu" class="w-5 h-5 text-amber-400"></i>
+            <div>
+              <div class="flex items-center space-x-2">
+                <h2 class="text-base font-semibold text-slate-100">MT-32 / CM-32L ROM 관리</h2>
+                <span :class="[
+                  'px-2 py-0.5 rounded-full text-[10px] font-semibold border',
+                  status.roms_ready
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                ]">
+                  {{ status.roms_ready ? '준비됨' : '미배치' }}
+                </span>
+              </div>
+              <p class="text-xs text-slate-400 mt-0.5">파일명·확장자 무관 (Roland SHA-1 해시 자동 인식)</p>
+            </div>
+          </div>
+
+          <div class="shrink-0">
+            <input ref="romFileInput" type="file" class="hidden" @change="uploadROM" />
+            <button type="button" @click="$refs.romFileInput.click()" :disabled="busy.upload_rom"
+              class="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-200 text-xs font-semibold transition disabled:opacity-50">
+              <i :data-lucide="busy.upload_rom ? 'loader' : 'upload'" :class="['w-3.5 h-3.5', busy.upload_rom ? 'animate-spin' : '']"></i>
+              <span>{{ busy.upload_rom ? '업로드 중...' : 'ROM 업로드' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="romSets.length > 0" class="space-y-2">
+          <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">ROM 세트 빠른 전환</p>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button v-for="r in romSets" :key="r.id" type="button"
+              @click="selectROMSet(r.id, true)" :disabled="busy.rom"
+              :class="[
+                'p-3 rounded-xl border text-left transition flex flex-col space-y-1 disabled:opacity-45',
+                r.active
+                  ? 'bg-amber-950/30 border-amber-500/60 shadow-md shadow-amber-950/25'
+                  : 'bg-slate-900/60 border-slate-800/80 hover:border-slate-700'
+              ]">
+              <div class="flex items-center justify-between w-full gap-2">
+                <span class="text-xs font-semibold text-slate-100 truncate">{{ r.label }}</span>
+                <span v-if="r.active"
+                  class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                  사용 중
+                </span>
+              </div>
+              <span class="text-[10px] font-mono text-slate-500 truncate">{{ r.control }} + {{ r.pcm }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="romFiles.length > 0" class="space-y-2">
+          <div v-for="file in romFiles" :key="file.name"
+            class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800/80 hover:border-slate-700 flex items-center justify-between gap-3 transition">
+            <div class="flex items-center space-x-3 min-w-0">
+              <div class="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                <i data-lucide="file-code" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center space-x-2 flex-wrap gap-y-1">
+                  <p class="text-sm font-medium text-slate-100 font-mono truncate">{{ file.name }}</p>
+                  <span v-if="file.rom_type"
+                    class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/25 shrink-0">
+                    {{ file.rom_type }}
+                  </span>
+                </div>
+                <p class="text-[11px] font-mono text-slate-500">{{ formatBytes(file.size_bytes) }}</p>
+              </div>
+            </div>
+
+            <button type="button" @click="deleteROMFile(file.name)" :disabled="busy.rom"
+              title="삭제"
+              class="inline-flex items-center justify-center p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition shrink-0">
+              <i data-lucide="trash-2" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+        <div v-else class="text-center py-8 text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl">
+          배치된 MT-32 / CM-32L ROM 파일이 없습니다.
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 3: HAT & SERVICES -->
+    <main v-show="activeTab === 'services'" class="space-y-6">
+      <!-- Persistent Service Toggles -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-semibold text-slate-100">서비스 ON/OFF 관리</h2>
+            <p class="text-xs text-slate-400 mt-0.5">MIDI 구동을 끄면 HAT 패널(OLED)·UART도 함께 중지되며, 다시 켜면 이전 상태가 복구됩니다.</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- MIDI Core Service Card -->
+          <div class="glass-card glass-card-hover rounded-2xl p-5 shadow-lg flex flex-col justify-between space-y-4">
+            <div class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
+                  <i data-lucide="music" class="w-4 h-4"></i>
+                </div>
+                <button type="button" role="switch" :aria-checked="status.midi_enabled"
+                  @click="toggleService('midi', !status.midi_enabled)" :disabled="busy.service_midi"
+                  :class="[
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors border disabled:opacity-50',
+                    status.midi_enabled
+                      ? 'bg-emerald-500/80 border-emerald-400/50'
+                      : 'bg-slate-700/90 border-slate-600/80'
+                  ]">
+                  <span :class="[
+                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform',
+                    status.midi_enabled ? 'translate-x-6' : 'translate-x-1'
+                  ]"></span>
+                </button>
+              </div>
+              <h3 class="text-sm font-bold text-slate-100">MIDI 신디사이저 구동</h3>
+              <p class="text-xs text-slate-400">FluidSynth / Munt 및 ALSA MIDI 자동 연결</p>
+            </div>
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+              <span :class="status.engine !== 'standby' ? 'text-emerald-400' : 'text-slate-500'">
+                {{ status.engine !== 'standby' ? '실행 중 (' + engineLabel(status.engine) + ')' : '중지됨' }}
+              </span>
+              <span class="font-mono text-slate-500">자동연결: {{ status.auto_connect ? 'ON' : 'OFF' }}</span>
+            </div>
+          </div>
+
+          <!-- HAT OLED & GPIO Panel Card -->
+          <div class="glass-card glass-card-hover rounded-2xl p-5 shadow-lg flex flex-col justify-between space-y-4">
+            <div class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="w-9 h-9 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0">
+                  <i data-lucide="monitor" class="w-4 h-4"></i>
+                </div>
+                <button v-if="status.panel_installed" type="button" role="switch" :aria-checked="status.panel_enabled"
+                  @click="toggleService('panel', !status.panel_enabled)" :disabled="busy.service_panel || !status.midi_enabled"
+                  :title="!status.midi_enabled ? 'MIDI 구동이 켜져 있을 때만 변경할 수 있습니다' : ''"
+                  :class="[
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors border disabled:opacity-50',
+                    status.panel_enabled
+                      ? 'bg-emerald-500/80 border-emerald-400/50'
+                      : 'bg-slate-700/90 border-slate-600/80'
+                  ]">
+                  <span :class="[
+                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform',
+                    status.panel_enabled ? 'translate-x-6' : 'translate-x-1'
+                  ]"></span>
+                </button>
+                <span v-else class="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-800 text-slate-400 border border-slate-700/80">
+                  미설치
+                </span>
+              </div>
+              <h3 class="text-sm font-bold text-slate-100">HAT OLED &amp; GPIO 패널</h3>
+              <p class="text-xs text-slate-400">I2C SSD1306 화면 및 로터리/버튼 제어 (<code class="font-mono text-slate-300">midi-panel.service</code>)</p>
+            </div>
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+              <span :class="status.panel_active ? 'text-emerald-400' : 'text-slate-500'">
+                {{ status.panel_installed ? (!status.midi_enabled ? 'MIDI 꺼짐 연동 중지' : (status.panel_active ? '실행 중' : '중지됨')) : 'HAT 미설치' }}
+              </span>
+              <span class="font-mono text-slate-500">부팅: {{ status.panel_enabled ? 'ON' : 'OFF' }}</span>
+            </div>
+          </div>
+
+          <!-- HAT UART DIN-MIDI Card -->
+          <div class="glass-card glass-card-hover rounded-2xl p-5 shadow-lg flex flex-col justify-between space-y-4">
+            <div class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                  <i data-lucide="cable" class="w-4 h-4"></i>
+                </div>
+                <button v-if="status.uart_installed" type="button" role="switch" :aria-checked="status.uart_enabled"
+                  @click="toggleService('uart', !status.uart_enabled)" :disabled="busy.service_uart || !status.midi_enabled"
+                  :title="!status.midi_enabled ? 'MIDI 구동이 켜져 있을 때만 변경할 수 있습니다' : ''"
+                  :class="[
+                    'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors border disabled:opacity-50',
+                    status.uart_enabled
+                      ? 'bg-emerald-500/80 border-emerald-400/50'
+                      : 'bg-slate-700/90 border-slate-600/80'
+                  ]">
+                  <span :class="[
+                    'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md transition-transform',
+                    status.uart_enabled ? 'translate-x-6' : 'translate-x-1'
+                  ]"></span>
+                </button>
+                <span v-else class="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-800 text-slate-400 border border-slate-700/80">
+                  미설치
+                </span>
+              </div>
+              <h3 class="text-sm font-bold text-slate-100">HAT UART DIN-MIDI</h3>
+              <p class="text-xs text-slate-400">5핀 DIN-MIDI 브리지 (<code class="font-mono text-slate-300">uart-midi.service</code>)</p>
+            </div>
+            <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px]">
+              <span :class="status.uart_active ? 'text-emerald-400' : 'text-slate-500'">
+                {{ status.uart_installed ? (!status.midi_enabled ? 'MIDI 꺼짐 연동 중지' : (status.uart_active ? '실행 중' : '중지됨')) : 'HAT 미설치' }}
+              </span>
+              <span class="font-mono" :class="status.uart_device_present ? 'text-emerald-400' : 'text-slate-500'">
+                ttyAMA0: {{ status.uart_device_present ? '감지됨' : '없음' }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ALSA MIDI Ports Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="plug" class="w-5 h-5 text-purple-400"></i>
+          <h2 class="text-base font-semibold text-slate-100">ALSA MIDI 포트 현황</h2>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="space-y-2">
+            <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-wider">입력 포트 (Inputs)</h3>
+            <div v-if="midiPorts.inputs.length > 0" class="space-y-1.5">
+              <div v-for="p in midiPorts.inputs" :key="'in-' + p.client + '-' + p.port"
+                class="px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-800 text-xs flex items-center justify-between gap-2">
+                <span class="text-slate-200 truncate">{{ p.name }}</span>
+                <span class="px-2 py-0.5 rounded bg-slate-800 font-mono text-[11px] text-cyan-300 shrink-0">{{ p.client }}:{{ p.port }}</span>
+              </div>
+            </div>
+            <p v-else class="text-xs text-slate-500 italic py-2">감지된 입력 포트가 없습니다.</p>
+          </div>
+
+          <div class="space-y-2">
+            <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-wider">출력 포트 (Outputs)</h3>
+            <div v-if="midiPorts.outputs.length > 0" class="space-y-1.5">
+              <div v-for="p in midiPorts.outputs" :key="'out-' + p.client + '-' + p.port"
+                class="px-3 py-2 rounded-lg bg-slate-900/70 border border-slate-800 text-xs flex items-center justify-between gap-2">
+                <span class="text-slate-200 truncate">{{ p.name }}</span>
+                <span class="px-2 py-0.5 rounded bg-slate-800 font-mono text-[11px] text-purple-300 shrink-0">{{ p.client }}:{{ p.port }}</span>
+              </div>
+            </div>
+            <p v-else class="text-xs text-slate-500 italic py-2">활성화된 신디사이저 출력 포트가 없습니다.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- System & HAT Summary Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-3">
+        <div class="flex items-center space-x-2">
+          <i data-lucide="info" class="w-5 h-5 text-indigo-400"></i>
+          <h2 class="text-base font-semibold text-slate-100">시스템 &amp; HAT 설정 요약</h2>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800">
+            <p class="text-slate-500 mb-1">호스트 / IP</p>
+            <p class="font-mono font-semibold text-slate-200 truncate">{{ hostname }}</p>
+            <span class="inline-block mt-1 px-2 py-0.5 rounded bg-slate-950/60 border border-slate-800 font-mono text-purple-300">
+              {{ status.ip }}:{{ appPort }}
+            </span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800">
+            <p class="text-slate-500 mb-1">HAT 설정</p>
+            <p v-if="hatConfig.CONTROL_SCHEME" class="font-mono text-slate-200 truncate">
+              {{ hatConfig.CONTROL_SCHEME }} / 128×{{ hatConfig.OLED_HEIGHT || '64' }}
+            </p>
+            <p v-else class="text-slate-500">설정 파일 없음</p>
+            <p v-if="hatConfig.OLED_I2C_ADDR" class="font-mono text-slate-400">I2C: {{ hatConfig.OLED_I2C_ADDR }}</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800">
+            <p class="text-slate-500 mb-1">Midi Dashboard 버전</p>
+            <p class="font-mono font-semibold text-purple-300">{{ appVersion }}</p>
+          </div>
+        </div>
+
+        <!-- Web Port Change Control -->
+        <div class="pt-3 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <p class="text-xs font-medium text-slate-200">웹 대시보드 포트 설정</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">1024~65535 범위 · 변경 시 서비스가 자동 재시작되며 새 포트로 이동합니다.</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <input id="web-port-input" type="number" min="1024" max="65535" v-model.number="portInput"
+              @keyup.enter="submitPortChange"
+              class="w-28 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700/80 text-xs font-mono text-slate-100 focus:outline-none focus:border-purple-500" />
+            <button type="button" @click="submitPortChange"
+              :disabled="portLoading || Number(portInput) === Number(appPort)"
+              class="px-3.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold transition disabled:opacity-45 shrink-0">
+              {{ portLoading ? '변경 중...' : '포트 변경' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Software Update Card (GitHub Releases) -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex items-start justify-between gap-3 flex-wrap">
+          <div class="flex items-center space-x-2 min-w-0 flex-wrap">
+            <i data-lucide="download-cloud" class="w-5 h-5 text-emerald-400 shrink-0"></i>
+            <h2 class="text-base font-semibold text-slate-100">소프트웨어 업데이트</h2>
+            <span v-if="updateJob.state === 'running' || updateReconnecting"
+              class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+              업데이트 중...
+            </span>
+            <span v-else-if="updateInfo.update_available"
+              class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              v{{ updateInfo.latest_version }} 업데이트 가능
+            </span>
+            <span v-else-if="updateInfo.error"
+              class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+              확인 필요
+            </span>
+            <span v-else-if="updateInfo.latest_version"
+              class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700/80">
+              최신 버전
+            </span>
+          </div>
+
+          <button type="button" @click="fetchUpdateInfo(true)"
+            :disabled="updateChecking || updateJob.state === 'running' || updateReconnecting"
+            class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-200 inline-flex items-center gap-1.5 transition disabled:opacity-45 shrink-0">
+            <i :data-lucide="updateChecking ? 'loader' : 'refresh-cw'" :class="['w-3.5 h-3.5', updateChecking ? 'animate-spin' : '']"></i>
+            <span>{{ updateChecking ? '확인 중...' : '업데이트 확인' }}</span>
+          </button>
+        </div>
+
+        <div class="flex items-center flex-wrap gap-2 text-xs">
+          <span class="px-2.5 py-1 rounded-lg bg-slate-900/70 border border-slate-800 font-mono text-slate-200">
+            현재: v{{ updateInfo.current_version || appVersion }}
+          </span>
+          <span v-if="updateInfo.latest_version" class="px-2.5 py-1 rounded-lg bg-slate-900/70 border border-slate-800 font-mono text-purple-300">
+            최신: v{{ updateInfo.latest_version }}
+          </span>
+          <span v-if="updateInfo.arch" class="px-2 py-1 rounded-lg bg-slate-900/70 border border-slate-800 font-mono text-slate-400">
+            {{ updateInfo.arch }}
+          </span>
+          <span v-for="pkg in (updateInfo.installed_packages || [])" :key="pkg"
+            class="px-2 py-0.5 rounded bg-slate-800/80 border border-slate-700/70 font-mono text-[10px] text-slate-300">
+            {{ pkg.replace('mt32-pipewire-', '') }}
+          </span>
+        </div>
+
+        <p v-if="updateInfo.error" class="text-xs text-amber-300/90 flex items-center gap-1.5">
+          <i data-lucide="alert-triangle" class="w-3.5 h-3.5 shrink-0"></i>
+          <span>{{ updateInfo.error }}</span>
+        </p>
+
+        <div v-if="updateInfo.update_available" class="p-4 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <p class="text-xs font-semibold text-emerald-300">
+              새 릴리즈 {{ updateInfo.latest_tag || ('v' + updateInfo.latest_version) }} 배포됨
+            </p>
+            <a v-if="updateInfo.release_url" :href="updateInfo.release_url" target="_blank" rel="noopener"
+              class="text-[11px] font-medium text-cyan-300 hover:text-cyan-200 underline underline-offset-2">
+              GitHub 릴리즈 노트 보기
+            </a>
+          </div>
+
+          <pre v-if="updateInfo.release_notes"
+            class="p-3 rounded-lg bg-slate-950/70 border border-slate-800 text-[11px] font-mono text-slate-300 whitespace-pre-wrap max-h-36 overflow-y-auto terminal-scroll leading-relaxed">{{ updateInfo.release_notes }}</pre>
+
+          <div v-if="updateInfo.can_apply" class="flex items-center justify-between gap-3 flex-wrap">
+            <p class="text-[11px] text-slate-400">
+              SHA-256 무결성 검증 후 설치된 패키지만 업그레이드하며, 설정·ROM·SoundFont는 보존됩니다.
+            </p>
+            <button type="button" @click="applySystemUpdate"
+              :disabled="updateApplying || updateJob.state === 'running' || updateReconnecting"
+              class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition inline-flex items-center gap-1.5 shadow-lg shadow-emerald-900/30 disabled:opacity-45 shrink-0">
+              <i :data-lucide="(updateApplying || updateJob.state === 'running') ? 'loader' : 'download'" :class="['w-3.5 h-3.5', (updateApplying || updateJob.state === 'running') ? 'animate-spin' : '']"></i>
+              <span>{{ (updateJob.state === 'running' || updateReconnecting) ? '업데이트 진행 중...' : ('v' + updateInfo.latest_version + ' 업데이트 설치') }}</span>
+            </button>
+          </div>
+          <div v-else-if="!updateInfo.supported" class="text-[11px] text-amber-300">
+            이 아키텍처({{ updateInfo.arch }})는 사전 빌드된 자동 업데이트를 지원하지 않습니다. GitHub 소스에서 직접 빌드해 주세요.
+          </div>
+          <div v-else class="space-y-1.5">
+            <p class="text-[11px] text-slate-400">웹 원클릭 업데이트 권한이 아직 설정되지 않았습니다. 터미널에서 아래 명령으로 업데이트하세요:</p>
+            <code class="block px-3 py-2 rounded-lg bg-slate-950/80 border border-slate-800 text-[11px] font-mono text-emerald-300 select-all">sudo midi-ctl update</code>
+          </div>
+        </div>
+
+        <div v-if="updateJob.state && updateJob.state !== 'idle'"
+          :class="[
+            'p-3.5 rounded-xl border space-y-2',
+            updateJob.state === 'failed'
+              ? 'bg-red-500/10 border-red-500/30 text-red-200'
+              : updateJob.state === 'completed'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                : 'bg-cyan-500/10 border-cyan-500/30 text-cyan-200'
+          ]">
+          <div class="flex items-center justify-between gap-2 text-xs font-medium">
+            <span>{{ updateReconnecting ? '대시보드 재시작 대기 중...' : (updateJob.message || updateJob.state) }}</span>
+            <span v-if="updateJob.updated_at" class="font-mono text-[10px] opacity-75 shrink-0">{{ updateJob.updated_at }}</span>
+          </div>
+          <pre v-if="updateJob.log_tail"
+            class="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800/80 text-[10px] font-mono text-slate-300 whitespace-pre-wrap max-h-40 overflow-y-auto terminal-scroll leading-relaxed">{{ updateJob.log_tail }}</pre>
+        </div>
+      </div>
+
+      <!-- Admin Password Card (관리자 암호 관리) -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex items-center justify-between gap-4 pb-3 border-b border-slate-800/80">
+          <div class="flex items-center gap-2.5 min-w-0 flex-wrap">
+            <i data-lucide="key-round" class="w-4 h-4 text-purple-400 shrink-0"></i>
+            <h2 class="text-base font-semibold text-slate-100 truncate">관리자 암호 관리</h2>
+            <span v-if="adminDefaultPassword"
+              class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
+              기본 암호 사용 중 (0000)
+            </span>
+            <span v-else
+              class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+              사용자 암호 설정됨
+            </span>
+          </div>
+
+          <button type="button" @click="logoutAdmin"
+            class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700/80 text-slate-300 inline-flex items-center gap-1.5 transition shrink-0"
+            title="관리자 메뉴 즉시 잠금">
+            <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+            <span>잠금</span>
+          </button>
+        </div>
+
+        <p class="text-xs text-slate-400">
+          사운드폰트 &amp; ROM 관리, 시스템 정보(서비스/포트 설정) 및 전원 관리 시 사용하는 대시보드 관리자 암호를 변경합니다. (4~128자)
+        </p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <input type="password" v-model="adminCurPassInput" placeholder="현재 암호"
+            @keyup.enter="submitAdminPasswordChange"
+            class="px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500/70" />
+          <input type="password" v-model="adminNewPassInput" placeholder="새 암호 (4자 이상)"
+            @keyup.enter="submitAdminPasswordChange"
+            class="px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500/70" />
+          <div class="flex items-center gap-2">
+            <input type="password" v-model="adminConfirmPassInput" placeholder="새 암호 확인"
+              @keyup.enter="submitAdminPasswordChange"
+              class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-purple-500/70" />
+            <button type="button" @click="submitAdminPasswordChange"
+              :disabled="adminPassChangeLoading || !adminCurPassInput || !adminNewPassInput || !adminConfirmPassInput"
+              class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-purple-600 hover:bg-purple-500 text-white transition disabled:opacity-40 disabled:cursor-not-allowed shrink-0">
+              {{ adminPassChangeLoading ? '변경 중' : '변경' }}
+            </button>
+          </div>
+        </div>
+
+        <p v-if="adminPassChangeError" class="text-xs text-red-400 flex items-center gap-1.5">
+          <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i>
+          <span>{{ adminPassChangeError }}</span>
+        </p>
+        <p v-if="adminPassChangeSuccess" class="text-xs text-emerald-400 flex items-center gap-1.5">
+          <i data-lucide="check-circle-2" class="w-3.5 h-3.5 shrink-0"></i>
+          <span>{{ adminPassChangeSuccess }}</span>
+        </p>
+      </div>
+
+      <!-- Developer Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl">
+        <div class="flex items-start space-x-3.5">
+          <div class="text-cyan-400 shrink-0 mt-0.5">
+            <i data-lucide="code-2" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-semibold text-slate-100 leading-tight">Developer</h2>
+            <p class="text-xs sm:text-sm text-slate-400 mt-1">
+              Vibe-coded by <span class="font-semibold text-slate-200">Kim Jinyoung.</span>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Open Source Licenses Card -->
+      <div class="glass-card rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center space-x-2">
+            <i data-lucide="scale" class="w-4 h-4 text-amber-400 shrink-0"></i>
+            <h2 class="text-base font-semibold text-slate-100">오픈소스 라이선스 고지</h2>
+          </div>
+        </div>
+
+        <div class="inline-flex items-center p-1 rounded-xl bg-slate-900/90 border border-slate-800 text-xs">
+          <button type="button" @click="licenseTab = 'summary'" :class="[
+              'px-3 py-1.5 rounded-lg font-medium transition',
+              licenseTab === 'summary'
+                ? 'bg-slate-800 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            ]">
+            요약
+          </button>
+          <button type="button" @click="licenseTab = 'full'" :class="[
+              'px-3 py-1.5 rounded-lg font-medium transition',
+              licenseTab === 'full'
+                ? 'bg-slate-800 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            ]">
+            전문 보기 ({{ licenses.filename || 'THIRD_PARTY_LICENSES.md' }})
+          </button>
+        </div>
+
+        <div class="rounded-xl bg-slate-900/60 border border-slate-800 max-h-72 overflow-y-auto terminal-scroll">
+          <div v-if="licenseTab === 'summary'">
+            <div v-for="(group, gIdx) in licenses.groups" :key="group.category"
+              :class="gIdx > 0 ? 'border-t border-slate-800/80' : ''">
+              <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-4 pt-3.5 pb-1.5">
+                {{ group.category }}
+              </div>
+              <div class="divide-y divide-slate-800/70">
+                <div v-for="item in group.items" :key="group.category + '-' + item.name"
+                  class="px-4 py-2.5 flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium text-slate-200">{{ item.name }}</p>
+                    <p v-if="item.note" class="text-[11px] text-slate-400 mt-0.5 leading-relaxed">{{ item.note }}</p>
+                  </div>
+                  <span class="px-2 py-0.5 rounded bg-slate-800/90 border border-slate-700/70 font-mono text-[11px] text-slate-300 shrink-0">
+                    {{ item.license }}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <p v-if="!licenses.groups || licenses.groups.length === 0"
+              class="p-4 text-xs text-slate-500 italic">
+              오픈소스 라이선스 정보를 불러오는 중입니다...
+            </p>
+          </div>
+          <pre v-else
+            class="p-4 text-[11px] font-mono text-slate-300 whitespace-pre-wrap leading-relaxed select-text">{{ licenses.full_text || '라이선스 문서를 불러오는 중입니다...' }}</pre>
+        </div>
+      </div>
+    </main>
+
+    <!-- Power Management Modal -->
+    <div v-if="showPowerModal"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
+      @click.self="showPowerModal = false">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+        <h3 class="text-base font-bold text-slate-100 flex items-center space-x-2">
+          <i data-lucide="power" class="w-5 h-5 text-red-400"></i>
+          <span>시스템 전원 관리</span>
+        </h3>
+        <p class="text-xs text-slate-400">시스템을 재부팅하거나 안전하게 전원을 끕니다.</p>
+
+        <div class="flex flex-col space-y-2 pt-2">
+          <button type="button" @click="triggerSystemAction('reboot')" :disabled="powerLoading"
+            class="w-full py-2.5 px-4 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 font-medium text-xs transition flex items-center justify-center space-x-2 disabled:opacity-50">
+            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+            <span>시스템 재부팅 (Reboot)</span>
+          </button>
+          <button type="button" @click="triggerSystemAction('shutdown')" :disabled="powerLoading"
+            class="w-full py-2.5 px-4 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 font-medium text-xs transition flex items-center justify-center space-x-2 disabled:opacity-50">
+            <i data-lucide="power" class="w-4 h-4"></i>
+            <span>시스템 종료 (Shutdown)</span>
+          </button>
+          <button type="button" @click="showPowerModal = false" :disabled="powerLoading"
+            class="w-full py-2 px-4 rounded-xl bg-slate-800 text-slate-400 text-xs font-medium hover:text-slate-200 transition disabled:opacity-50">
+            취소
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin Unlock Password Modal -->
+    <div v-if="showAdminLoginModal"
+      class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
+      @click.self="closeAdminLoginModal">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+        <div class="flex items-center space-x-3">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 bg-purple-500/10 text-purple-400 border border-purple-500/20">
+            <i data-lucide="lock" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-100">관리자 인증</h3>
+            <p class="text-xs text-slate-400 mt-0.5">사운드폰트 &amp; ROM, 시스템 정보 및 전원 제어를 위해 대시보드 관리자 암호를 입력하세요.</p>
+          </div>
+        </div>
+
+        <div v-if="adminDefaultPassword"
+          class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-200 leading-relaxed">
+          초기 기본 암호는 <span class="font-mono font-semibold text-amber-100">0000</span>입니다. 잠금 해제 후 <span class="font-semibold">시스템 정보</span> 탭에서 변경할 수 있습니다.
+        </div>
+
+        <div>
+          <label for="admin-login-password-input" class="block text-xs font-medium text-slate-300 mb-1.5">관리자 암호</label>
+          <input id="admin-login-password-input" type="password" v-model="adminLoginPassword" @keyup.enter="submitAdminLogin"
+            placeholder="암호 입력"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700/80 text-slate-100 text-sm focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 placeholder-slate-600 transition" />
+          <p v-if="adminLoginError" class="text-xs text-red-400 mt-1.5 flex items-center space-x-1">
+            <i data-lucide="alert-circle" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>{{ adminLoginError }}</span>
+          </p>
+        </div>
+
+        <div class="flex items-center space-x-2 pt-2">
+          <button type="button" @click="closeAdminLoginModal" :disabled="adminLoginLoading"
+            class="flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition disabled:opacity-50">
+            취소
+          </button>
+          <button type="button" @click="submitAdminLogin" :disabled="adminLoginLoading || !adminLoginPassword"
+            class="flex-1 py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold flex items-center justify-center space-x-1.5 shadow-lg shadow-purple-900/30 transition disabled:opacity-50">
+            <i v-if="adminLoginLoading" data-lucide="loader" class="w-3.5 h-3.5 animate-spin"></i>
+            <span>{{ adminLoginLoading ? '확인 중...' : '잠금 해제' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="cdn-fallback" style="display:none;max-width:560px;margin:64px auto;padding:20px 24px;border-radius:14px;background:#1e293b;border:1px solid #f59e0b66;color:#f8fafc;font-family:sans-serif;line-height:1.6;">
+    <h2 style="margin:0 0 8px;font-size:16px;color:#fcd34d;">Midi Dashboard UI 리소스를 불러오지 못했습니다</h2>
+    <p style="margin:0;font-size:13px;color:#cbd5e1;">인터넷 연결 또는 CDN(Vue 3, Tailwind CSS, Lucide) 접근이 차단된 환경일 수 있습니다. 브라우저 개발자 도구의 Console/Network 탭을 확인하세요.</p>
+  </div>
+
+  <script src="/static/js/app.js?v=20261225_07"></script>
+  <script>
+    if (typeof window.Vue === 'undefined') {
+      var fb = document.getElementById('cdn-fallback');
+      if (fb) fb.style.display = 'block';
+    }
+  </script>
+</body>
+
+</html>

@@ -1,0 +1,4 @@
+# Vendored upstream commit snapshots
+# Generated: 2026-12-25T19:20:20+09:00
+munt: f5b968c4faf180c7e687346a4e0ad426eee5f2af (https://github.com/munt/munt.git)
+bento_ttymidi: 3d0a95d5a22d47faa24f8b95a3b9c939f74e5878 (https://github.com/terioto/bento_ttymidi.git)

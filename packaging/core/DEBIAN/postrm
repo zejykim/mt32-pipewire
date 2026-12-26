@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -e
+
+case "${1:-}" in
+  remove)
+    SUDOERS_FILE="/etc/sudoers.d/mt32-pipewire-update"
+    if [ -f "$SUDOERS_FILE" ] && grep -qF "# Managed by mt32-pipewire-core" "$SUDOERS_FILE" 2>/dev/null; then
+      rm -f "$SUDOERS_FILE"
+    fi
+    ;;
+  purge)
+    PW_CONF="/etc/pipewire/pipewire.conf.d/10-mt32-pipewire.conf"
+    if [ -f "$PW_CONF" ] && grep -qF "# Managed by mt32-pipewire-core" "$PW_CONF" 2>/dev/null; then
+      rm -f "$PW_CONF"
+    fi
+    SUDOERS_FILE="/etc/sudoers.d/mt32-pipewire-update"
+    if [ -f "$SUDOERS_FILE" ] && grep -qF "# Managed by mt32-pipewire-core" "$SUDOERS_FILE" 2>/dev/null; then
+      rm -f "$SUDOERS_FILE"
+    fi
+    ;;
+esac
