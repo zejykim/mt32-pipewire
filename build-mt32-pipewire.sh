@@ -8,7 +8,7 @@ set -euo pipefail
 # - mt32-pipewire-web  : Midi Dashboard 웹 인터페이스 (Go 정적 바이너리)
 # ==============================================================================
 
-PKG_VER="1.1.0"
+PKG_VER="1.2.0"
 PKG_MAINTAINER="${PKG_MAINTAINER:-mt32-pipewire contributors <noreply@github.com>}"
 ARCH=""
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

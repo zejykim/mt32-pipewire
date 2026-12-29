@@ -34,7 +34,7 @@
 ./install.sh
 
 # GitHub Releases에서 특정 버전 다운로드 설치
-./install.sh --repo zejykim/mt32-pipewire --version 1.1.0
+./install.sh --repo zejykim/mt32-pipewire --version 1.2.0
 ```
 
 | 옵션 | 설명 |
@@ -43,7 +43,7 @@
 | `--with-hat` / `--no-hat` | `mt32-pipewire-hat` 패키지 강제 포함 / 제외 (기본: ARM 포함, x86 제외) |
 | `--no-web` | `mt32-pipewire-web` (`Midi Dashboard`) 패키지 제외 |
 | `--repo OWNER/REPO` | GitHub Releases에서 `.deb` 패키지 다운로드 설치 |
-| `--version VER` | 설치·빌드할 패키지 버전 지정 (기본값: `1.1.0`) |
+| `--version VER` | 설치·빌드할 패키지 버전 지정 (기본값: `1.2.0`) |
 | `--skip-nginx` | Nginx 리버스 프록시(`setup-nginx.sh`) 연동 건너뛰기 |
 | `-y, --yes` | 비대화형 모드로 기본값 진행 |
 
@@ -55,7 +55,7 @@
 ### 2) GitHub Releases `.deb` 직접 설치
 
 ```bash
-VER="1.1.0"
+VER="1.2.0"
 REPO="zejykim/mt32-pipewire"
 
 # x86_64 PC (HAT 없음: core + web)

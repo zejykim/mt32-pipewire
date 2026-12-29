@@ -137,7 +137,7 @@ createApp({
     const playback = ref({ playing: false, file: '', port: '' });
     const midiPorts = ref({ inputs: [], outputs: [] });
     const hatConfig = ref({});
-    const appVersion = ref('1.1.0');
+    const appVersion = ref('1.2.0');
     const appPort = ref(8080);
     const portInput = ref(8080);
     const portInitialized = ref(false);

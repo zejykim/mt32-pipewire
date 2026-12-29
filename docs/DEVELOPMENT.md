@@ -1,6 +1,6 @@
 # Development & Packaging Guide (`mt32-pipewire`)
 
-이 문서는 `mt32-pipewire` **v1.1.0** 기준 저장소 구조, `vendor/` 오프라인 소스 관리, 3패키지 Debian `.deb` 설계(`/srv/mt32-pipewire`), `midi-ctl` JSON API 스펙, 로컬 빌드 및 GitHub Actions 자동 릴리즈 절차를 정리합니다.
+이 문서는 `mt32-pipewire` **v1.2.0** 기준 저장소 구조, `vendor/` 오프라인 소스 관리, 3패키지 Debian `.deb` 설계(`/srv/mt32-pipewire`), `midi-ctl` JSON API 스펙, 로컬 빌드 및 GitHub Actions 자동 릴리즈 절차를 정리합니다.
 
 > 사용자 설치·운용 안내는 [README.md](../README.md), 유지보수 불변 조건 및 Gotchas는 [AGENTS.md](../AGENTS.md), 릴리즈 변경 이력은 [CHANGELOG.md](../CHANGELOG.md)를 참고하세요.
 
@@ -140,10 +140,10 @@ mt32-pipewire/
 ./scripts/init-vendor.sh --prune
 
 # 패키지 빌드 예시 (Debian/Ubuntu)
-sudo ./build-mt32-pipewire.sh --all --version 1.1.0
-sudo ./build-mt32-pipewire.sh --core-only --version 1.1.0
-sudo ./build-mt32-pipewire.sh --hat-only --version 1.1.0
-sudo ./build-mt32-pipewire.sh --web-only --web-bin /path/to/midi-dashboard --version 1.1.0
+sudo ./build-mt32-pipewire.sh --all --version 1.2.0
+sudo ./build-mt32-pipewire.sh --core-only --version 1.2.0
+sudo ./build-mt32-pipewire.sh --hat-only --version 1.2.0
+sudo ./build-mt32-pipewire.sh --web-only --web-bin /path/to/midi-dashboard --version 1.2.0
 ```
 
 ---
@@ -156,10 +156,10 @@ sudo ./build-mt32-pipewire.sh --web-only --web-bin /path/to/midi-dashboard --ver
 - Actions 아티팩트 스토리지 대신 GitHub Releases에 직접 첨부합니다.
 
 ```bash
-git tag v1.1.0
-git push origin v1.1.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 릴리즈 첨부 파일:
-- `mt32-pipewire-core_1.1.0_amd64.deb`, `mt32-pipewire-web_1.1.0_amd64.deb`, `SHA256SUMS-amd64.txt`
-- `mt32-pipewire-core_1.1.0_arm64.deb`, `mt32-pipewire-hat_1.1.0_arm64.deb`, `mt32-pipewire-web_1.1.0_arm64.deb`, `SHA256SUMS-arm64.txt`
+- `mt32-pipewire-core_1.2.0_amd64.deb`, `mt32-pipewire-web_1.2.0_amd64.deb`, `SHA256SUMS-amd64.txt`
+- `mt32-pipewire-core_1.2.0_arm64.deb`, `mt32-pipewire-hat_1.2.0_arm64.deb`, `mt32-pipewire-web_1.2.0_arm64.deb`, `SHA256SUMS-arm64.txt`

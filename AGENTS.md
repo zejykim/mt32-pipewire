@@ -9,7 +9,7 @@
 - **핵심 목적**: 베어메탈 `mt32-pi`의 Roland MT-32(Munt) + FluidSynth 기능을 Debian / Raspberry Pi OS Lite + PipeWire 데몬 서비스로 패키징 (`core` / `hat` / `web` 3개 `.deb` 패키지, 설치 경로 `/srv/mt32-pipewire`).
 - **셸 스크립트**: Bash 3.2+ 호환 (`midi-ctl`, `run-munt.sh`, `run-fluidsynth.sh`, `midi-auto-connect.sh`, `configure-pipewire-rates.sh`, `install.sh`, `uninstall.sh`, `setup-nginx.sh`).
 - **HAT 패널 데몬**: Python 3 (`python3-smbus2`, `python3-pil`, `python3-gpiozero`, `python3-lgpio`) — PyPI 의존성 제로.
-- **웹 대시보드 (`midi-dashboard`)**: Go 1.24 표준 라이브러리 전용(`CGO_ENABLED=0`, 외부 `go.mod` 의존성 없음), `embed.FS` 정적 에셋 내장, 프론트엔드 Vue 3.5.13 + Tailwind CSS Play CDN + Lucide 0.469.0 (`music-dashboard`와 UI 일관성 유지).
+- **웹 대시보드 (`midi-dashboard`)**: Go 1.24 표준 라이브러리 전용(`CGO_ENABLED=0`, 외부 `go.mod` 의존성 없음), `embed.FS` 정적 에셋 내장, 프론트엔드 Vue 3.5.13 + Tailwind CSS Play CDN + Lucide 0.469.0 (`music-dashboard`와 웜 크림(라이트)/웜 에스프레소(다크) + 플랫 레드(`--hb-*`) 디자인 토큰 통일).
 
 ---
 
@@ -24,7 +24,7 @@
   - `srv/mt32-pipewire/bin/update-mt32-pipewire.sh`: GitHub Releases 버전 확인, `SHA256SUMS-<arch>.txt` 검증, `apt-get` 무인 업그레이드 및 활성 서비스 재시작 (`--apply-bg`는 `systemd-run` 분리 실행).
 - `packaging/hat/`: `mt32-pipewire-hat` 패키지 소스 (`midi-panel.py`, `hat.conf`, `uart-midi.service`, `midi-panel.service`).
 - `packaging/web/`: `mt32-pipewire-web` 패키지 소스 (`web.env`, `midi-dashboard.service`).
-- `midi-dashboard/`: Go 웹 서버 (`cmd/midi-dashboard/main.go`, `internal/config/config.go`, `internal/midi/{manager,handler,system,update}.go`, `internal/platform/{auth,exec,http,fs}.go`, `static/`).
+- `midi-dashboard/`: Go 웹 서버 (`cmd/midi-dashboard/main.go`, `internal/config/config.go`, `internal/midi/{manager,handler,system,update,proc_unix,proc_other}.go`, `internal/platform/{auth,exec,http,fs}.go`, `static/`).
 - `build-mt32-pipewire.sh`, `install.sh`, `uninstall.sh`, `setup-nginx.sh`: 패키징 및 설치·제거·Nginx 리버스 프록시 스크립트.
 - `tests/`: Python `unittest` 스위트 (`test_midi_ctl.py`, `test_midi_panel.py`, `test_midi_auto_connect.py`, `test_packaging_scripts.py`, `test_update_script.py`).
 
@@ -61,15 +61,15 @@ python3 -m unittest discover -s tests -v
 gofmt -w midi-dashboard
 cd midi-dashboard && go vet ./... && go test -count=1 ./...
 
-# macOS 등 비-Linux 로컬 UI 확인 (Mock 모드)
+# macOS/Windows 등 비-Linux 로컬 UI 확인 (Mock 모드)
 cd midi-dashboard && go run ./cmd/midi-dashboard --mock --port 8080
 
 # Raspberry Pi (linux/arm64) 정적 크로스 컴파일
-cd midi-dashboard && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X midi-dashboard/internal/config.AppVersion=1.1.0" -o /tmp/midi-dashboard ./cmd/midi-dashboard
+cd midi-dashboard && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X midi-dashboard/internal/config.AppVersion=1.2.0" -o /tmp/midi-dashboard ./cmd/midi-dashboard
 
 # .deb 패키지 로컬 빌드 (Debian/Ubuntu)
 ./scripts/init-vendor.sh --prune
-sudo ./build-mt32-pipewire.sh --all --version 1.1.0
+sudo ./build-mt32-pipewire.sh --all --version 1.2.0
 ```
 
 - **자동 릴리즈**: `.github/workflows/release.yml`은 `v*.*.*` 태그 푸시(또는 `workflow_dispatch`) 시에만 `ubuntu-24.04` / `ubuntu-24.04-arm` + `debian:bookworm` 컨테이너에서 `amd64`/`arm64` `.deb`와 `SHA256SUMS-*.txt`를 GitHub Releases에 직접 업로드.

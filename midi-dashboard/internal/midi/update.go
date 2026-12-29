@@ -203,14 +203,14 @@ func (m *Manager) CheckUpdate(ctx context.Context, force bool) UpdateInfo {
 	if m.cfg.MockMode {
 		return UpdateInfo{
 			CurrentVersion:    config.AppVersion,
-			LatestVersion:     "1.2.0",
-			LatestTag:         "v1.2.0",
+			LatestVersion:     "1.3.0",
+			LatestTag:         "v1.3.0",
 			UpdateAvailable:   true,
 			Supported:         true,
 			Arch:              "arm64",
 			InstalledPackages: []string{"mt32-pipewire-core", "mt32-pipewire-hat", "mt32-pipewire-web"},
 			CanApply:          true,
-			ReleaseURL:        fmt.Sprintf("https://github.com/%s/releases/tag/v1.2.0", repo),
+			ReleaseURL:        fmt.Sprintf("https://github.com/%s/releases/tag/v1.3.0", repo),
 			ReleaseNotes:      "Mock 릴리즈 노트: GitHub 자동 업데이트 테스트",
 			CheckedAt:         time.Now().Unix(),
 			Repo:              repo,
@@ -332,9 +332,9 @@ func (m *Manager) StartUpdate(ctx context.Context) (UpdateJobStatus, error) {
 		m.updateMu.Lock()
 		m.mockUpdateJob = UpdateJobStatus{
 			State:          "completed",
-			CurrentVersion: "1.2.0",
-			TargetVersion:  "1.2.0",
-			Message:        "Mock 모드: v1.2.0 업데이트가 완료되었습니다.",
+			CurrentVersion: "1.3.0",
+			TargetVersion:  "1.3.0",
+			Message:        "Mock 모드: v1.3.0 업데이트가 완료되었습니다.",
 			UpdatedAt:      time.Now().UTC().Format(time.RFC3339),
 			LogTail:        "[mock] SHA-256 verified\n[mock] apt-get install complete",
 		}

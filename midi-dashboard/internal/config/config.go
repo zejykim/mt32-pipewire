@@ -10,7 +10,7 @@ import (
 )
 
 // AppVersion is the single source of truth for the midi-dashboard version.
-var AppVersion = "1.1.0"
+var AppVersion = "1.2.0"
 
 // Config holds runtime settings for midi-dashboard.
 type Config struct {

@@ -14,7 +14,7 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="/srv/mt32-pipewire"
-PKG_VER="1.1.0"
+PKG_VER="1.2.0"
 REPO=""
 APP_PORT="${APP_PORT:-}"
 SETUP_NGINX="${SETUP_NGINX:-}"

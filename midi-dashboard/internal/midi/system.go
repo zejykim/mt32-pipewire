@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"midi-dashboard/internal/platform"
@@ -325,14 +323,6 @@ type RuntimeWebInfo struct {
 	Port      int `json:"port"`
 	NginxPort int `json:"nginx_port,omitempty"`
 	PID       int `json:"pid"`
-}
-
-func isProcessAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
 func readRuntimeWebInfo(path string) (RuntimeWebInfo, bool) {

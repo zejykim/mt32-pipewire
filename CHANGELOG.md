@@ -3,6 +3,14 @@
 이 프로젝트의 주요 변경 사항은 이 파일에 기록됩니다.
 형식은 [Keep a Changelog 1.1.0](https://keepachangelog.com/ko/1.1.0/)과 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## [1.2.0] - 2026-12-29
+
+### Changed
+- **`Midi Dashboard` UI 디자인 개편**: 동반 서비스인 `Music Dashboard`와 시각적 일관성을 맞추기 위해 웜 크림(라이트)·웜 에스프레소(다크) 테마와 플랫 레드 포인트 디자인, 풀폭 상단 헤더, 무그림자 플랫 컨트롤, 3px 볼륨 슬라이더, 헤어라인 구분선, 시맨틱 상태 배지 및 파비콘을 적용했습니다.
+
+### Fixed
+- **Windows 로컬 Mock 모드 호환성 보완**: 비-Linux(Windows) 환경에서도 `Midi Dashboard`를 `--mock` 모드로 빌드 및 실행할 수 있도록 수정했습니다.
+
 ## [1.1.0] - 2026-12-26
 
 ### Added
