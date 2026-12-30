@@ -24,7 +24,7 @@
   - `srv/mt32-pipewire/bin/update-mt32-pipewire.sh`: GitHub Releases 버전 확인, `SHA256SUMS-<arch>.txt` 검증, `apt-get` 무인 업그레이드 및 활성 서비스 재시작 (`--apply-bg`는 `systemd-run` 분리 실행).
 - `packaging/hat/`: `mt32-pipewire-hat` 패키지 소스 (`midi-panel.py`, `hat.conf`, `uart-midi.service`, `midi-panel.service`).
 - `packaging/web/`: `mt32-pipewire-web` 패키지 소스 (`web.env`, `midi-dashboard.service`).
-- `midi-dashboard/`: Go 웹 서버 (`cmd/midi-dashboard/main.go`, `internal/config/config.go`, `internal/midi/{manager,handler,system,update,proc_unix,proc_other}.go`, `internal/platform/{auth,exec,http,fs}.go`, `static/`).
+- `midi-dashboard/`: Go 웹 서버 (`cmd/midi-dashboard/main.go`, `internal/config/config.go`, `internal/midi/{manager,handler,system,update,favicon,proc_unix,proc_other}.go`, `internal/platform/{auth,exec,http,fs}.go`, `static/`).
 - `build-mt32-pipewire.sh`, `install.sh`, `uninstall.sh`, `setup-nginx.sh`: 패키징 및 설치·제거·Nginx 리버스 프록시 스크립트.
 - `tests/`: Python `unittest` 스위트 (`test_midi_ctl.py`, `test_midi_panel.py`, `test_midi_auto_connect.py`, `test_packaging_scripts.py`, `test_update_script.py`).
 
@@ -65,11 +65,11 @@ cd midi-dashboard && go vet ./... && go test -count=1 ./...
 cd midi-dashboard && go run ./cmd/midi-dashboard --mock --port 8080
 
 # Raspberry Pi (linux/arm64) 정적 크로스 컴파일
-cd midi-dashboard && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X midi-dashboard/internal/config.AppVersion=1.2.0" -o /tmp/midi-dashboard ./cmd/midi-dashboard
+cd midi-dashboard && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X midi-dashboard/internal/config.AppVersion=1.2.1" -o /tmp/midi-dashboard ./cmd/midi-dashboard
 
 # .deb 패키지 로컬 빌드 (Debian/Ubuntu)
 ./scripts/init-vendor.sh --prune
-sudo ./build-mt32-pipewire.sh --all --version 1.2.0
+sudo ./build-mt32-pipewire.sh --all --version 1.2.1
 ```
 
 - **자동 릴리즈**: `.github/workflows/release.yml`은 `v*.*.*` 태그 푸시(또는 `workflow_dispatch`) 시에만 `ubuntu-24.04` / `ubuntu-24.04-arm` + `debian:bookworm` 컨테이너에서 `amd64`/`arm64` `.deb`와 `SHA256SUMS-*.txt`를 GitHub Releases에 직접 업로드.

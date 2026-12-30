@@ -86,11 +86,13 @@ func buildHandlerWithManager(cfg config.Config, runner platform.CmdRunner, logge
 		})
 	})
 
-	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, _ *http.Request) {
-		if serveFSFile(w, activeFS, "favicon.svg", "image/svg+xml", noCacheHeaders) {
-			return
+	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range noCacheHeaders {
+			w.Header().Set(k, v)
 		}
-		w.WriteHeader(http.StatusNoContent)
+		w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(midi.RenderFaviconSVGWithColor(r.URL.Query().Get("bg"))))
 	})
 
 	return platform.Recover(logger)(mux), midiMgr

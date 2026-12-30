@@ -42,8 +42,9 @@
       cursor: not-allowed !important;
     }
   </style>
-  <link rel="stylesheet" href="/static/css/style.css?v=1.2.0">
-  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/style.css?v=1.2.1">
+  <link id="app-favicon" rel="icon" href="/api/system/favicon?v=1.2.1" type="image/svg+xml">
+  <link id="app-shortcut-favicon" rel="shortcut icon" href="/api/system/favicon?v=1.2.1" type="image/svg+xml">
 </head>
 
 <body class="min-h-screen antialiased flex flex-col">
@@ -1064,7 +1065,7 @@
     <p style="margin:0;font-size:13px;color:#ADA59B;">인터넷 연결 또는 CDN(Vue 3, Tailwind CSS, Lucide) 접근이 차단된 환경일 수 있습니다. 브라우저 개발자 도구의 Console/Network 탭을 확인하세요.</p>
   </div>
 
-  <script src="/static/js/app.js?v=1.2.0"></script>
+  <script src="/static/js/app.js?v=1.2.1"></script>
   <script>
     if (typeof window.Vue === 'undefined') {
       var fb = document.getElementById('cdn-fallback');

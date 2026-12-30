@@ -32,6 +32,44 @@ createApp({
       localStorage.getItem('musicbox_theme') ||
       'system'
     );
+    const getAccentHexColor = () => {
+      try {
+        const raw = getComputedStyle(document.documentElement).getPropertyValue('--hb-accent').trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(raw)) return raw;
+        const shortHex = raw.match(/^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/);
+        if (shortHex) return `#${shortHex[1]}${shortHex[1]}${shortHex[2]}${shortHex[2]}${shortHex[3]}${shortHex[3]}`;
+        const rgb = raw.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+        if (rgb) {
+          const toHex = (n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0');
+          return `#${toHex(rgb[1])}${toHex(rgb[2])}${toHex(rgb[3])}`;
+        }
+      } catch (e) {}
+      return '';
+    };
+
+    let lastAppliedFaviconKey = '';
+    const applyFavicon = () => {
+      const ver = appVersion.value || '1.2.1';
+      const bg = getAccentHexColor();
+      const key = `${ver}:${bg}`;
+      if (lastAppliedFaviconKey === key) return;
+      lastAppliedFaviconKey = key;
+      const params = new URLSearchParams();
+      params.set('v', ver);
+      if (bg) params.set('bg', bg);
+      const href = `/api/system/favicon?${params.toString()}`;
+      const iconEl = document.getElementById('app-favicon');
+      const shortcutEl = document.getElementById('app-shortcut-favicon');
+      if (iconEl) {
+        iconEl.setAttribute('type', 'image/svg+xml');
+        iconEl.setAttribute('href', href);
+      }
+      if (shortcutEl) {
+        shortcutEl.setAttribute('type', 'image/svg+xml');
+        shortcutEl.setAttribute('href', href);
+      }
+    };
+
     const applyTheme = (mode) => {
       const target = ['system', 'light', 'dark'].includes(mode) ? mode : 'system';
       themeMode.value = target;
@@ -42,6 +80,7 @@ createApp({
         window.matchMedia('(prefers-color-scheme: light)').matches
       );
       document.documentElement.classList.toggle('light-mode', !!isLight);
+      applyFavicon();
     };
     const themeIcon = computed(() => {
       if (themeMode.value === 'light') return 'sun';
@@ -137,7 +176,7 @@ createApp({
     const playback = ref({ playing: false, file: '', port: '' });
     const midiPorts = ref({ inputs: [], outputs: [] });
     const hatConfig = ref({});
-    const appVersion = ref('1.2.0');
+    const appVersion = ref('1.2.1');
     const appPort = ref(8080);
     const portInput = ref(8080);
     const portInitialized = ref(false);
@@ -901,6 +940,14 @@ createApp({
 
     onMounted(() => {
       applyTheme(themeMode.value);
+      if (window.matchMedia) {
+        const mq = window.matchMedia('(prefers-color-scheme: light)');
+        if (mq && typeof mq.addEventListener === 'function') {
+          mq.addEventListener('change', () => {
+            if (themeMode.value === 'system') applyTheme('system');
+          });
+        }
+      }
       refreshIcons();
       fetchStatus();
       fetchLicenses();

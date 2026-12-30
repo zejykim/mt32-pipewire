@@ -303,3 +303,43 @@ func TestHTTPContract(t *testing.T) {
 		t.Fatalf("expected 401 after logout, got %d", rec.Code)
 	}
 }
+
+func TestFaviconAccentSync(t *testing.T) {
+	cfg := config.Config{MockMode: true, Host: "127.0.0.1", Port: 0, ConfigDir: t.TempDir()}
+	handler := buildHandler(cfg, nil, config.SetupLogger("error"), mididashboard.StaticFS)
+
+	// Default favicon uses flat DefaultFaviconBg (no legacy purple gradient)
+	for _, path := range []string{"/favicon.ico", "/api/system/favicon", "/api/system/favicon.svg"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "image/svg+xml") {
+			t.Fatalf("unexpected %s response: code=%d ct=%q", path, rec.Code, rec.Header().Get("Content-Type"))
+		}
+		if !strings.Contains(rec.Header().Get("Cache-Control"), "no-cache") {
+			t.Fatalf("expected no-cache header for %s, got %q", path, rec.Header().Get("Cache-Control"))
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "<svg") || !strings.Contains(body, `fill="#D92638"`) {
+			t.Fatalf("expected %s SVG body with default flat accent fill, got %q", path, body)
+		}
+		if strings.Contains(body, "#9333ea") || strings.Contains(body, "#6366f1") || strings.Contains(body, "linearGradient") {
+			t.Fatalf("expected legacy purple gradient removed from %s, got %q", path, body)
+		}
+	}
+
+	// Dynamic bg=#E12D39 on all favicon endpoints
+	for _, path := range []string{"/api/system/favicon?bg=%23E12D39", "/api/system/favicon.svg?bg=%23E12D39", "/favicon.ico?bg=%23E12D39"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `fill="#E12D39"`) {
+			t.Fatalf("expected %s to use fill=\"#E12D39\", code=%d body=%q", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Invalid/injection bg safely falls back to DefaultFaviconBg
+	recBad := httptest.NewRecorder()
+	handler.ServeHTTP(recBad, httptest.NewRequest(http.MethodGet, "/api/system/favicon.svg?bg=red%22%3E%3Cscript%3E", nil))
+	if recBad.Code != http.StatusOK || !strings.Contains(recBad.Body.String(), `fill="#D92638"`) || strings.Contains(recBad.Body.String(), "<script>") {
+		t.Fatalf("expected invalid bg fallback to default color, code=%d body=%q", recBad.Code, recBad.Body.String())
+	}
+}

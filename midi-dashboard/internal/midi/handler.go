@@ -36,6 +36,8 @@ func (m *Manager) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/midi-files/play", m.handlePlayMidi)
 	mux.HandleFunc("POST /api/midi-files/stop", m.handleStopMidi)
 
+	mux.HandleFunc("GET /api/system/favicon", m.handleFavicon)
+	mux.HandleFunc("GET /api/system/favicon.svg", m.handleFavicon)
 	mux.HandleFunc("GET /api/system/licenses", m.handleGetLicenses)
 	mux.HandleFunc("GET /api/system/update", m.requireAdmin(m.handleGetUpdate))
 	mux.HandleFunc("POST /api/system/update/apply", m.requireAdmin(m.handleApplyUpdate))
